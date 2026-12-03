@@ -6,7 +6,7 @@ When you copy script steps, tables, fields or layout objects in FileMaker Pro, t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-main-window-dark.png">
-  <img src="docs/screenshots/01-main-window-light.png" width="860" alt="The fm-object-clip window. On the left, the folders Invoicing, CRM and Snippets and the Uncategorized group list the captured objects, each with a colored type badge (Scripts, Layout, Fields, Tables) and a date. On the right, the selected script, Invoice - Create PDF, shows its steps.">
+  <img src="docs/screenshots/01-main-window-light.png" width="860" alt="The fm-object-clip window. On the left, the open folders Invoicing, Customers and Inventory list the captured objects, each with a colored type badge (Scripts, Layout, Fields, Tables) and a date. On the right, the selected script, Inventory - Adjust Stock, shows its steps.">
 </picture>
 
 fm-object-clip keeps only FileMaker objects. It never keeps plain text, and no setting changes this.
