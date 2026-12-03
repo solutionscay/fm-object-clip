@@ -26,8 +26,11 @@ final class AppModelDeleteTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    var defaults: UserDefaults!
+
     func makeModel() -> AppModel {
-        let model = AppModel(store: store, watch: false)
+        defaults = UserDefaults(suiteName: "fm-object-clip-tests-\(UUID().uuidString)")
+        let model = AppModel(store: store, watch: false, defaults: defaults)
         model.undoManager = undo
         model.expandedFolders = []
         model.noFolderExpanded = true
@@ -40,6 +43,13 @@ final class AppModelDeleteTests: XCTestCase {
         undo.endUndoGrouping()
     }
 
+    /// "Delete" in the question.
+    func confirm(_ model: AppModel, dontAskAgain: Bool = false) {
+        undo.beginUndoGrouping()
+        model.confirmDelete(dontAskAgain: dontAskAgain)
+        undo.endUndoGrouping()
+    }
+
     func testSelectAllThenDeleteDeletesTheVisibleEntriesAfterOneQuestion() throws {
         let model = makeModel()
         model.search = "Project All"  // only the 6 test entries are visible
@@ -48,13 +58,11 @@ final class AppModelDeleteTests: XCTestCase {
         XCTAssertTrue(model.canDeleteSelection)
         XCTAssertEqual(model.deleteMenuTitle, "Delete 6 Entries…")
 
-        var asked: [Int] = []
-        model.confirmBulkDelete = { count, answer in
-            asked.append(count)
-            answer(true)
-        }
         deleteSelected(model)
-        XCTAssertEqual(asked, [6])  // one question for all the entries
+        XCTAssertEqual(model.deleteRequest?.title, "Delete 6 entries?")  // one question for all the entries
+        XCTAssertEqual(try HistoryStore(folder: folder).entries.count, 8)  // nothing goes before the answer
+        confirm(model)
+        XCTAssertNil(model.deleteRequest)
         XCTAssertEqual(try HistoryStore(folder: folder).entries.map(\.name), ["Other B", "Other A"])
         XCTAssertTrue(model.listSelection.isEmpty)
 
@@ -69,8 +77,9 @@ final class AppModelDeleteTests: XCTestCase {
         let model = makeModel()
         model.search = "Project All"
         model.selectAll()
-        model.confirmBulkDelete = { _, answer in answer(false) }
         deleteSelected(model)
+        model.cancelDelete()
+        XCTAssertNil(model.deleteRequest)
         XCTAssertEqual(try HistoryStore(folder: folder).entries.count, 8)
         XCTAssertEqual(model.listSelection.count, 6)
     }
@@ -88,34 +97,63 @@ final class AppModelDeleteTests: XCTestCase {
         model.click(ids.first!, modifiers: [])
         model.click(ids.last!, modifiers: .shift)
         XCTAssertEqual(model.listSelection.count, 8)
-        var asked = 0
-        model.confirmBulkDelete = { count, answer in asked = count; answer(true) }
         deleteSelected(model)
-        XCTAssertEqual(asked, 8)
+        XCTAssertEqual(model.deleteRequest?.title, "Delete 8 entries?")
+        confirm(model)
         XCTAssertTrue(try HistoryStore(folder: folder).entries.isEmpty)
     }
 
-    func testOneEntryDeletesWithoutAQuestion() throws {
+    func testOneEntryAsksWithItsName() throws {
         let model = makeModel()
         model.search = "Other A"
         model.selectAll()
-        XCTAssertEqual(model.deleteMenuTitle, "Delete")
-        model.confirmBulkDelete = { _, _ in XCTFail("no question for one entry") }
+        XCTAssertEqual(model.deleteMenuTitle, "Delete…")
         deleteSelected(model)
+        XCTAssertEqual(model.deleteRequest?.title, "Delete “Other A”?")
+        XCTAssertEqual(model.deleteRequest?.message(uncategorized: "Uncategorized"), "To put it back, select Edit > Undo (Cmd+Z).")
+        XCTAssertEqual(try HistoryStore(folder: folder).entries.count, 8)
+        confirm(model)
         XCTAssertEqual(try HistoryStore(folder: folder).entries.count, 7)
+        undo.undo()
+        XCTAssertEqual(try HistoryStore(folder: folder).entries.count, 8)
     }
-}
 
-/// The root cause of the bug: Return must confirm the bulk delete question.
-final class BulkDeleteAlertTests: XCTestCase {
-    func testReturnDeletesAndEscapeCancels() {
-        let alert = AppModel.bulkDeleteAlert(count: 6)
-        alert.layout()  // NSAlert sets its key equivalents here
-        XCTAssertEqual(alert.messageText, "Delete 6 entries?")
-        XCTAssertEqual(alert.buttons.map(\.title), ["Delete", "Cancel"])
-        XCTAssertEqual(alert.buttons[0].keyEquivalent, "\r")  // Return
-        XCTAssertEqual(alert.buttons[1].keyEquivalent, "\u{1b}")  // Escape
-        XCTAssertFalse(alert.buttons.contains { $0.hasDestructiveAction })  // a destructive button loses Return on macOS 26
+    func testDoNotAskAgainDeletesAtOnceTheNextTime() throws {
+        let model = makeModel()
+        XCTAssertTrue(model.asksBeforeDelete)  // the default
+        model.search = "Other A"
+        model.selectAll()
+        deleteSelected(model)
+        confirm(model, dontAskAgain: true)
+        XCTAssertFalse(model.asksBeforeDelete)
+        XCTAssertEqual(defaults.object(forKey: AppModel.asksBeforeDeleteKey) as? Bool, false)  // kept between launches
+        XCTAssertFalse(AppModel(store: store, watch: false, defaults: defaults).asksBeforeDelete)
+
+        model.search = "Other B"
+        model.selectAll()
+        XCTAssertEqual(model.deleteMenuTitle, "Delete")  // no ellipsis: no question comes
+        XCTAssertEqual(model.deleteFolderTitle, "Delete Folder")
+        deleteSelected(model)  // no question now
+        XCTAssertNil(model.deleteRequest)
+        XCTAssertEqual(try HistoryStore(folder: folder).entries.count, 6)
+        undo.undo()  // Undo stays
+        XCTAssertEqual(try HistoryStore(folder: folder).entries.count, 7)
+
+        model.asksBeforeDelete = true  // the toggle on the Settings page
+        model.search = "Other B"
+        model.selectAll()
+        deleteSelected(model)
+        XCTAssertNotNil(model.deleteRequest)
+    }
+
+    func testCancelWithTheCheckBoxKeepsTheQuestion() throws {
+        let model = makeModel()
+        model.search = "Other A"
+        model.selectAll()
+        deleteSelected(model)
+        model.cancelDelete()
+        XCTAssertTrue(model.asksBeforeDelete)
+        XCTAssertEqual(try HistoryStore(folder: folder).entries.count, 8)
     }
 }
 
@@ -171,10 +209,9 @@ final class ListFocusTests: XCTestCase {
         XCTAssertEqual(model.listSelection.count, 6)
         XCTAssertEqual(model.deleteMenuTitle, "Delete 6 Entries…")
 
-        var asked = 0
-        model.confirmBulkDelete = { count, answer in asked = count; answer(true) }
         view.delete(nil)  // Edit > Delete
-        XCTAssertEqual(asked, 6)
+        XCTAssertEqual(model.deleteRequest?.title, "Delete 6 entries?")
+        model.confirmDelete()
         XCTAssertTrue(model.entries.isEmpty)
         XCTAssertFalse(view.validateMenuItem(delete))  // nothing selected now
         XCTAssertFalse(view.validateMenuItem(selectAll))  // nothing to select

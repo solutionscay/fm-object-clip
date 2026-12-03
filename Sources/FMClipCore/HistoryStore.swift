@@ -468,20 +468,20 @@ public final class HistoryStore {
             guard let current = existingFolder(name) else { throw FolderError.notFound(name) }
             let wasArchived = archivedFolders.contains(current)
             folders.removeAll { $0 == current }
-            var moved = 0
+            var moved: Set<String> = []
             for i in entries.indices where entries[i].folder == current {
                 entries[i].folder = nil
                 if wasArchived { entries[i].archived = true }
-                moved += 1
+                moved.insert(entries[i].id)
             }
             if wasArchived {
                 archivedFolders.removeAll { $0 == current }
                 try saveArchivedFolders()
             }
-            trimToLimit()
+            trimToLimit(keep: moved)  // a folder delete never deletes the entries of the folder
             try saveFolders()
             try saveIndex()
-            return moved
+            return moved.count
         }
     }
 
@@ -543,6 +543,12 @@ public final class HistoryStore {
         public let id: String
         public let folder: String?
         public let archived: Bool?
+
+        public init(id: String, folder: String?, archived: Bool?) {
+            self.id = id
+            self.folder = folder
+            self.archived = archived
+        }
     }
 
     /// What `unarchive(ids:)` changed.

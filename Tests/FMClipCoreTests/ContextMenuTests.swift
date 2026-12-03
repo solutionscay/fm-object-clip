@@ -44,12 +44,11 @@ final class ContextMenuTests: XCTestCase {
         XCTAssertEqual(model.contextDeleteTitle(for: row), "Delete 4 Entries…")
         XCTAssertTrue(model.contextActsOnMany(row))  // Copy, Rename and Save As are disabled
 
-        var asked: [Int] = []
-        model.confirmBulkDelete = { count, answer in asked.append(count); answer(true) }
-        undo.beginUndoGrouping()
         model.contextDelete(row)
+        XCTAssertEqual(model.deleteRequest?.title, "Delete 4 entries?")
+        undo.beginUndoGrouping()
+        model.confirmDelete()
         undo.endUndoGrouping()
-        XCTAssertEqual(asked, [4])
         XCTAssertEqual(try HistoryStore(folder: folder).entries.map(\.name), ["Other"])
 
         undo.undo()  // one Cmd+Z puts all 4 back
@@ -65,15 +64,14 @@ final class ContextMenuTests: XCTestCase {
 
         model.contextClick(ids[3])
         XCTAssertEqual(model.listSelection.ids, [ids[3]])
-        XCTAssertEqual(model.contextDeleteTitle(for: ids[3]), "Delete")
+        XCTAssertEqual(model.contextDeleteTitle(for: ids[3]), "Delete…")
         XCTAssertFalse(model.contextActsOnMany(ids[3]))
 
-        var asked = 0
-        model.confirmBulkDelete = { _, answer in asked += 1; answer(true) }
-        undo.beginUndoGrouping()
         model.contextDelete(ids[3])
+        XCTAssertEqual(model.deleteRequest, .entries(ids: [ids[3]], title: store.entry(id: ids[3])!.displayTitle))
+        undo.beginUndoGrouping()
+        model.confirmDelete()
         undo.endUndoGrouping()
-        XCTAssertEqual(asked, 0)  // one entry: no question
         XCTAssertEqual(store.entries.count, 4)
         XCTAssertNil(store.entry(id: ids[3]))
     }
@@ -84,7 +82,7 @@ final class ContextMenuTests: XCTestCase {
         let ids = model.visibleIDs
         model.selectAll()
         model.click(ids[0], modifiers: .command)  // ids[0] is not in the selection now
-        XCTAssertEqual(model.contextDeleteTitle(for: ids[0]), "Delete")
+        XCTAssertEqual(model.contextDeleteTitle(for: ids[0]), "Delete…")
         XCTAssertEqual(model.contextDeleteTitle(for: ids[1]), "Delete 3 Entries…")
     }
 

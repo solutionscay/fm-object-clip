@@ -104,9 +104,11 @@ final class FolderTests: XCTestCase {
         XCTAssertEqual(store.entries.filter { $0.folder == "Keep" }.count, 7)
         XCTAssertEqual(store.entries.filter { $0.folder == nil }.count, 5)
 
-        // A deleted folder gives its entries back to the uncategorized group, and the limit applies.
+        // A deleted folder gives its entries back to the uncategorized group. The limit deletes the other
+        // uncategorized entries, never the entries of the folder.
+        let keepIDs = Set(store.entries.filter { $0.folder == "Keep" }.map(\.id))
         try store.deleteFolder("Keep")
-        XCTAssertEqual(store.entries.count, 5)
+        XCTAssertEqual(Set(store.entries.map(\.id)), keepIDs)
     }
 
     func testRepairAddsMissingFolders() throws {

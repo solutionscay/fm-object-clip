@@ -77,18 +77,9 @@ struct ClipCommands: Commands {
             Button("Rename…", action: model.startRename)
                 .keyboardShortcut("r")
                 .disabled(model.selected == nil)
-            Menu("Move to Folder") {
-                Button(model.uncategorizedName) { model.moveSelected(to: nil) }
-                    .disabled(model.selectedEntries.allSatisfy { $0.folder == nil })
-                if !model.moveTargets.isEmpty { Divider() }
-                ForEach(model.moveTargets, id: \.self) { folder in
-                    Button(folder) { model.moveSelected(to: folder) }
-                        .disabled(model.selectedEntries.allSatisfy { $0.folder == folder })
-                }
-                Divider()
-                Button("New Folder…") { model.startNewFolder(moveSelected: true) }
-            }
-            .disabled(model.selectedEntries.isEmpty)
+            Button("Move to Folder…", action: model.startMoveSelected)
+                .keyboardShortcut("m", modifiers: [.command, .control])
+                .disabled(model.selectedEntries.isEmpty)
             Button("Save As…", action: model.saveSelected)
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(model.selected == nil)
@@ -107,7 +98,7 @@ struct ClipCommands: Commands {
                 if let f = model.selectedFolder { model.setFolderArchived(f, !model.isFolderArchived(f)) }
             }
             .disabled(model.selectedFolder == nil)
-            Button("Delete Folder") { if let f = model.selectedFolder { model.deleteFolder(f) } }
+            Button(model.deleteFolderTitle) { if let f = model.selectedFolder { model.requestDeleteFolder(f) } }
                 .disabled(model.selectedFolder == nil)
             Button("Move Folder Up") { model.moveSelectedFolder(by: -1) }
                 .disabled(!model.canMoveSelectedFolder(by: -1))

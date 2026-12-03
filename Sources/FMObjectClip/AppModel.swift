@@ -90,13 +90,21 @@ final class AppModel: ObservableObject {
     /// True when the context menu of this row acts on more than one entry. Then Copy, Rename and Save As are disabled.
     func contextActsOnMany(_ id: HistoryEntry.ID) -> Bool { contextTargets(for: id).count > 1 }
 
-    /// The title of Delete in the context menu of this row: "Delete" for one entry, "Delete 6 Entries…" for more.
+    /// The title of Delete in the context menu of this row: "Delete…" for one entry, "Delete 6 Entries…" for more.
     func contextDeleteTitle(for id: HistoryEntry.ID) -> String {
-        let n = contextTargets(for: id).count
-        return n > 1 ? "Delete \(n) Entries…" : "Delete"
+        deleteTitle(count: contextTargets(for: id).count)
     }
 
-    /// Delete in the context menu: deletes the entries of the menu. With more than one, the sheet asks first.
+    /// "Delete…" or "Delete 6 Entries…". The ellipsis says that a question comes first: no ellipsis when the user
+    /// turned the question off.
+    func deleteTitle(count n: Int) -> String {
+        (n > 1 ? "Delete \(n) Entries" : "Delete") + (asksBeforeDelete ? "…" : "")
+    }
+
+    /// "Delete Folder…", or "Delete Folder" when the question is off.
+    var deleteFolderTitle: String { "Delete Folder" + (asksBeforeDelete ? "…" : "") }
+
+    /// Delete in the context menu: deletes the entries of the menu, after the question.
     func contextDelete(_ id: HistoryEntry.ID) {
         contextClick(id)
         deleteSelected()
@@ -165,6 +173,37 @@ final class AppModel: ObservableObject {
     }
 
     private static let expandedKey = "expandedFolders"
+    static let asksBeforeDeleteKey = "askBeforeDelete"
+    static let recentFoldersKey = "recentFolders"
+
+    /// True (the default): Delete of entries or of a folder asks first. The "Don’t ask again" check box of the
+    /// question and the toggle on the Settings page set it to false.
+    @Published var asksBeforeDelete: Bool { didSet { defaults.set(asksBeforeDelete, forKey: Self.asksBeforeDeleteKey) } }
+    /// The open delete question, or nil (see AppModel+Delete.swift).
+    @Published var deleteRequest: DeleteRequest?
+    /// The folders that entries went to last, the most recent first (see AppModel+Move.swift).
+    @Published var recentFolders: [String] { didSet { defaults.set(recentFolders, forKey: Self.recentFoldersKey) } }
+    /// The entries that the Move to Folder sheet moves, or nil when the sheet is closed.
+    @Published var moveRequest: MoveRequest?
+    /// It goes up at each archive: the archive button in the toolbar bounces once.
+    @Published private(set) var archiveBounce = 0
+    /// It goes up at each change of the list (archive, unarchive, delete, move): the trackpad gives a light tap.
+    @Published private(set) var changeTick = 0
+
+    /// A change of the list: the toolbar bounce (for an archive) and the haptic tap.
+    func noteChange(archived: Bool = false) {
+        if archived { archiveBounce += 1 }
+        changeTick += 1
+    }
+
+    /// True when the user turned on System Settings > Accessibility > Display > Reduce motion. Tests can set it.
+    var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+    /// Runs a change of the list in a standard animation, so that rows slide out and in. With Reduce Motion the rows
+    /// only fade (see `rowTransition` in ContentView).
+    func animated(_ change: () -> Void) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.22), change)
+    }
     private static let noFolderCollapsedKey = "noFolderCollapsed"
     @Published var errorMessage: String?
     @Published var showXML = false
@@ -196,7 +235,14 @@ final class AppModel: ObservableObject {
     /// The override folder when this model uses it (the app), for the footer note and the About panel. Nil in tests.
     private(set) var historyOverride: URL?
 
-    init(store: HistoryStore? = nil, watch: Bool = true) {
+    /// The preferences of the window that are not in `settings.json` (ask before delete, recent folders).
+    /// Tests give their own suite, so that they do not change the preferences of the app.
+    let defaults: UserDefaults
+
+    init(store: HistoryStore? = nil, watch: Bool = true, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        asksBeforeDelete = defaults.object(forKey: Self.asksBeforeDeleteKey) as? Bool ?? true
+        recentFolders = defaults.stringArray(forKey: Self.recentFoldersKey) ?? []
         expandedFolders = Set(UserDefaults.standard.stringArray(forKey: Self.expandedKey) ?? [])
         noFolderExpanded = !UserDefaults.standard.bool(forKey: Self.noFolderCollapsedKey)
         do {
@@ -523,12 +569,14 @@ final class AppModel: ObservableObject {
                 if !ids.isEmpty {
                     try store.move(ids: ids, to: folder)
                     expandedFolders.insert(folder)
+                    noteRecentFolder(folder)
                 }
             case .renameFolder(let old):
                 try store.renameFolder(old, to: promptText)
                 let new = store.existingFolder(promptText) ?? old
                 if expandedFolders.contains(old) { expandedFolders.remove(old); expandedFolders.insert(new) }
                 if selectedFolder == old { selectedFolder = new }
+                recentFolders = recentFolders.map { $0 == old ? new : $0 }
                 refresh()
                 return
             }
@@ -538,13 +586,49 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
-    /// Deletes the folder. Its entries stay in the history, in no folder.
+    /// Deletes the folder. Its entries stay in the history, in no folder (the entries of an archived folder stay
+    /// archived). Edit > Undo (Cmd+Z) puts the folder back at its place, with its entries and its archive mark.
     func deleteFolder(_ name: String) {
+        guard let store, let current = store.existingFolder(name), let index = store.folders.firstIndex(of: current) else { return }
+        let wasArchived = store.isFolderArchived(current)
+        // The bytes too: the limit can delete the oldest entries that go to no folder, and Undo puts them back.
+        let items: [(HistoryEntry, Data)] = store.entries.filter { $0.folder == current }.compactMap { e in
+            (try? store.data(for: e)).map { (e, $0) }
+        }
+        let wasExpanded = expandedFolders.contains(current)
+        do { try store.deleteFolder(current) } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        animated {
+            expandedFolders.remove(current)
+            if selectedFolder == current { selectedFolder = nil }
+            refresh()
+        }
+        noteChange()
+        undoManager?.registerUndo(withTarget: self) { model in
+            model.restoreFolder(current, at: index, archived: wasArchived, items: items, expanded: wasExpanded)
+        }
+        undoManager?.setActionName("Delete Folder “\(current)”")
+    }
+
+    /// The Undo of `deleteFolder(_:)`: the folder comes back at its old place, with its entries and its archive mark.
+    /// Redo deletes it again.
+    func restoreFolder(_ name: String, at index: Int, archived: Bool, items: [(HistoryEntry, Data)], expanded: Bool) {
         guard let store else { return }
-        do { try store.deleteFolder(name) } catch { errorMessage = error.localizedDescription }
-        expandedFolders.remove(name)
-        if selectedFolder == name { selectedFolder = nil }
-        refresh()
+        animated {
+            do {
+                try store.makeFolder(name)
+                try store.insert(items.filter { store.entry(id: $0.0.id) == nil })  // the entries that the limit deleted
+                try store.restoreArchiveState(items.map { HistoryStore.ArchiveState(id: $0.0.id, folder: name, archived: $0.0.archived) })
+                try store.moveFolder(name, to: index)
+                if archived { try store.setFolderArchived(name, true) }
+            } catch { errorMessage = "Cannot put the folder back: \(error.localizedDescription)" }
+            refresh()
+            if expanded { expandedFolders.insert(name) }
+        }
+        undoManager?.registerUndo(withTarget: self) { model in model.deleteFolder(name) }
+        undoManager?.setActionName("Delete Folder “\(name)”")
     }
 
     /// Moves a folder to a new position in the list (0 is the first). Its entries stay in it.
@@ -596,11 +680,24 @@ final class AppModel: ObservableObject {
 
     /// Moves an entry to a folder, or to no folder (nil).
     func move(_ id: HistoryEntry.ID, to folder: String?) {
-        guard let store else { return }
+        move(ids: [id], to: folder)
+    }
+
+    /// Moves entries to a folder, or to no folder (nil): a drop of one or more entries on a group row.
+    func move(ids: [HistoryEntry.ID], to folder: String?) {
+        guard let store, !ids.isEmpty else { return }
         let before = Set(store.folders)
-        do { try store.move(id: id, to: folder) } catch { errorMessage = error.localizedDescription }
-        refresh()
-        expandNewFolders(since: before)
+        var moved = false
+        animated {
+            do {
+                try store.move(ids: ids, to: folder)
+                moved = true
+            } catch { errorMessage = error.localizedDescription }
+            refresh()
+            expandNewFolders(since: before)
+        }
+        if moved { noteRecentFolder(store.existingFolder(folder ?? "")) }  // not after a failed move
+        noteChange()
     }
 
     func count(in folder: String) -> Int {
@@ -673,8 +770,9 @@ final class AppModel: ObservableObject {
             errorMessage = error.localizedDescription
             return
         }
-        refresh()
+        animated { refresh() }
         guard !changed.isEmpty else { return }
+        noteChange(archived: archived)
         let changedIDs = changed.map(\.id)
         undoManager?.registerUndo(withTarget: self) { model in model.setArchived(ids: changedIDs, !archived) }
         let what = changed.count == 1 ? "“\(changed[0].displayTitle)”" : "\(changed.count) Entries"
@@ -690,8 +788,9 @@ final class AppModel: ObservableObject {
             errorMessage = error.localizedDescription
             return
         }
-        refresh()
+        animated { refresh() }
         guard !result.changed.isEmpty else { return }
+        noteChange()
         if !result.movedToUncategorized.isEmpty {
             let n = result.movedToUncategorized.count
             showNotice(n == 1 ? "Moved to \(uncategorizedName)" : "Moved \(n) entries to \(uncategorizedName)")
@@ -710,7 +809,7 @@ final class AppModel: ObservableObject {
             errorMessage = error.localizedDescription
             return
         }
-        refresh()
+        animated { refresh() }
         guard !changed.isEmpty else { return }
         let ids = changed.map(\.id)
         undoManager?.registerUndo(withTarget: self) { model in model.unarchive(ids: ids) }
@@ -741,8 +840,11 @@ final class AppModel: ObservableObject {
             errorMessage = error.localizedDescription
             return
         }
-        if selectedFolder == name { selectedFolder = nil }
-        refresh()
+        animated {
+            if selectedFolder == name { selectedFolder = nil }
+            refresh()
+        }
+        noteChange(archived: archived)
         undoManager?.registerUndo(withTarget: self) { model in model.setFolderArchived(name, !archived) }
         undoManager?.setActionName("\(archived ? "Archive" : "Unarchive") Folder")
     }
@@ -811,7 +913,8 @@ final class AppModel: ObservableObject {
             summaryCache[id] = nil
             xmlCache[id] = nil
         }
-        refresh()
+        animated { refresh() }
+        noteChange()
         if !items.isEmpty, let undoManager {
             undoManager.registerUndo(withTarget: self) { model in model.undelete(items) }
             undoManager.setActionName(Self.deleteActionName(items.map(\.0)))
@@ -822,12 +925,14 @@ final class AppModel: ObservableObject {
     func undelete(_ items: [(HistoryEntry, Data)]) {
         guard let store else { return }
         do { try store.insert(items) } catch { errorMessage = "Cannot put the entries back: \(error.localizedDescription)" }
-        refresh()
-        for (entry, _) in items {
-            if let folder = entry.folder { expandedFolders.insert(folder) } else { noFolderExpanded = true }
+        animated {
+            refresh()
+            for (entry, _) in items {
+                if let folder = entry.folder { expandedFolders.insert(folder) } else { noFolderExpanded = true }
+            }
+            let ids = Set(items.map(\.0.id))
+            listSelection.selectAll(order: visibleIDs.filter { ids.contains($0) })
         }
-        let ids = Set(items.map(\.0.id))
-        listSelection.selectAll(order: visibleIDs.filter { ids.contains($0) })
         let entries = items.map(\.0)
         undoManager?.registerUndo(withTarget: self) { model in model.delete(ids: entries.map(\.id)) }
         undoManager?.setActionName(Self.deleteActionName(entries))
@@ -865,60 +970,37 @@ final class AppModel: ObservableObject {
     /// True when the File menu Delete and the Delete key can delete: at least one selected entry is in the list.
     var canDeleteSelection: Bool { !selectedEntries.isEmpty }
 
-    /// The title of File > Delete: "Delete" for one entry, "Delete 6 Entries…" for more.
-    var deleteMenuTitle: String {
-        let n = selectedEntries.count
-        return n > 1 ? "Delete \(n) Entries…" : "Delete"
-    }
+    /// The title of File > Delete: "Delete…" for one entry, "Delete 6 Entries…" for more.
+    var deleteMenuTitle: String { deleteTitle(count: selectedEntries.count) }
 
-    /// Asks before a bulk delete and calls the answer (true: delete). Nil shows the sheet on the window.
-    /// Tests set it, because a test can not click a sheet.
-    var confirmBulkDelete: ((_ count: Int, _ answer: @escaping (Bool) -> Void) -> Void)?
-
-    /// Deletes the selected entries. With more than one, the app asks first ("Delete 12 entries?") in a sheet on the window.
+    /// Deletes the selected entries: File > Delete, the Delete key, Edit > Delete. The app asks first (see
+    /// `requestDelete(ids:)`).
     func deleteSelected() {
-        let ids = selectedEntries.map(\.id)
-        guard !ids.isEmpty else { return }
-        guard ids.count > 1 else { return delete(ids: ids) }
-        if let confirmBulkDelete {
-            confirmBulkDelete(ids.count) { [weak self] ok in if ok { self?.delete(ids: ids) } }
-            return
-        }
-        let alert = Self.bulkDeleteAlert(count: ids.count)
-        let confirm = { [weak self] (response: NSApplication.ModalResponse) in
-            if response == .alertFirstButtonReturn { self?.delete(ids: ids) }
-        }
-        // A sheet, not runModal: a modal loop that starts in the key monitor does not get the keyboard.
-        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
-            alert.beginSheetModal(for: window, completionHandler: confirm)
-        } else {
-            confirm(alert.runModal())
-        }
+        requestDelete(ids: selectedEntries.map(\.id))
     }
 
-    /// The question before a bulk delete. The first button (Delete) is the default button: Return deletes, and Undo
-    /// puts the entries back. Escape cancels. Do not set hasDestructiveAction: on macOS 26 a destructive button can
-    /// not be the default button, and then Return did nothing (the bug "delete does not work after Cmd+A").
-    static func bulkDeleteAlert(count: Int) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = "Delete \(count) entries?"
-        alert.informativeText = "To put them back, select Edit > Undo (Cmd+Z)."
-        alert.addButton(withTitle: "Delete")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        return alert
-    }
-
-    /// Moves the selected entries to a folder, or to no folder (nil).
+    /// Moves the selected entries to a folder, or to no folder (nil). The entries stay selected.
     func moveSelected(to folder: String?) {
-        guard let store else { return }
-        let ids = selectedEntries.map(\.id)
-        guard !ids.isEmpty else { return }
+        moveAndSelect(selectedEntries.map(\.id), to: folder)
+    }
+
+    /// Moves the entries to a folder, or to no folder (nil), opens that group and selects the entries.
+    func moveAndSelect(_ ids: [HistoryEntry.ID], to folder: String?) {
+        guard let store, !ids.isEmpty else { return }
         let before = Set(store.folders)
-        do { try store.move(ids: ids, to: folder) } catch { errorMessage = error.localizedDescription }
-        refresh()
-        expandNewFolders(since: before)
-        if let folder = store.existingFolder(folder ?? "") { expandedFolders.insert(folder) } else if folder == nil { noFolderExpanded = true }
-        listSelection.selectAll(order: visibleIDs.filter { ids.contains($0) })
+        var moved = false
+        animated {
+            do {
+                try store.move(ids: ids, to: folder)
+                moved = true
+            } catch { errorMessage = error.localizedDescription }
+            refresh()
+            expandNewFolders(since: before)
+            if let folder = store.existingFolder(folder ?? "") { expandedFolders.insert(folder) } else if folder == nil { noFolderExpanded = true }
+            listSelection.selectAll(order: visibleIDs.filter { ids.contains($0) })
+        }
+        if moved { noteRecentFolder(store.existingFolder(folder ?? "")) }  // not after a failed move
+        noteChange()
     }
 
     /// Saves the XML of the entry to a file that the user selects.

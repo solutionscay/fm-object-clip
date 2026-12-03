@@ -8,6 +8,7 @@ struct ContentView: View {
     @Environment(\.undoManager) private var undoManager
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The list has a fixed width: no divider to drag, no sidebar to collapse.
     static let listWidth: CGFloat = 340
@@ -43,6 +44,8 @@ struct ContentView: View {
         } message: {
             Text(model.prompt?.message ?? "")
         }
+        .onChange(of: reduceMotion) { model.reduceMotion = $0 }
+        .modifier(ChangeFeedback(trigger: model.changeTick))
         .alert("fm-object-clip", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: {
@@ -78,6 +81,13 @@ struct ContentView: View {
             detail
                 .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         }
+        // On their own views: SwiftUI shows only one of several dialogs that sit on the same view.
+        .background { Color.clear.modifier(DeleteConfirmation()) }
+        .background {
+            Color.clear.sheet(item: $model.moveRequest) { request in
+                MoveToFolderSheet(request: request).environmentObject(model)
+            }
+        }
         .searchable(text: $model.search, placement: .toolbar, prompt: model.showArchived ? "Search Archive" : "Search")
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -101,6 +111,7 @@ struct ContentView: View {
             ToolbarItem(placement: .primaryAction) {
                 Toggle(isOn: $model.showArchived) {
                     Label("Show Archived", systemImage: model.showArchived ? "archivebox.fill" : "archivebox")
+                        .modifier(ArchiveBounce(trigger: model.archiveBounce, reduceMotion: reduceMotion))
                 }
                 .help(model.showArchived ? "Show the active folders and entries" : "Show the archived folders and entries")
             }
@@ -126,11 +137,14 @@ struct ContentView: View {
                         case .folder(let name, let count, let expanded):
                             GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
                                      first: row.id == model.rows.first?.id)
+                                .transition(rowTransition)
                         case .noFolder(let count, let expanded):
                             GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
                                      first: row.id == model.rows.first?.id)
+                                .transition(rowTransition)
                         case .entry(let entry, let indented):
                             entryRow(entry, indented: indented)
+                                .transition(rowTransition)
                         }
                     }
                 }
@@ -155,10 +169,17 @@ struct ContentView: View {
         }
     }
 
+    /// Rows that come or go (archive, unarchive, delete, move, Undo) slide in from the leading edge and fade. With
+    /// Reduce Motion they only fade.
+    private var rowTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity)
+    }
+
     private func entryRow(_ entry: HistoryEntry, indented: Bool) -> some View {
         EntryRow(entry: entry, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
             .id(entry.id)
-            .onDrag { NSItemProvider(object: entry.id as NSString) }
+            // A drag of a selected row takes all the selected entries (one id on each line).
+            .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
             .onTapGesture(count: 2) {
                 // A double-click copies; not while Cmd or Shift is down (then the clicks change the selection).
                 if NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty { model.copy(entry) }
@@ -211,9 +232,16 @@ struct ContentView: View {
         guard keyMonitor == nil else { return }
         let model = model
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // The delete question: Escape always cancels. For a folder, Return is on Cancel (the default button),
+            // so Cancel has no Escape key of its own.
+            if event.keyCode == 53, model.deleteRequest != nil {
+                model.cancelDelete()
+                return nil
+            }
             // Not in a dialog, a panel (alert, Save As) or a sheet, and not while the Rename dialog is open.
             guard let window = event.window, window.isKeyWindow, !(window is NSPanel), window.sheetParent == nil,
-                  window.attachedSheet == nil, model.prompt == nil else { return event }
+                  window.attachedSheet == nil, model.prompt == nil, model.deleteRequest == nil,
+                  model.moveRequest == nil else { return event }
             // The settings page: Escape goes back to the list. The other keys go to the controls of the page.
             guard model.page == .history else {
                 if event.keyCode == 53 { model.showHistory(); return nil }
@@ -422,6 +450,7 @@ struct GroupRow: View {
                 .lineLimit(1)
             Spacer()
             Text("\(count)")
+                .contentTransition(.numericText())
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -457,7 +486,7 @@ struct GroupRow: View {
             if let folder {
                 Button("Rename Folder…") { model.startRenameFolder(folder) }
                 Button(archived ? "Unarchive Folder" : "Archive Folder") { model.setFolderArchived(folder, !archived) }
-                Button("Delete Folder") { model.deleteFolder(folder) }
+                Button(model.deleteFolderTitle) { model.requestDeleteFolder(folder) }
                 Divider()
                 Button("Move Folder Up") { model.moveFolder(folder, by: -1) }.disabled(!model.canMoveFolder(folder, by: -1))
                 Button("Move Folder Down") { model.moveFolder(folder, by: 1) }.disabled(!model.canMoveFolder(folder, by: 1))
@@ -472,24 +501,27 @@ struct GroupRow: View {
     }
 }
 
-/// The Move to Folder menu for an entry: the uncategorized group, each folder, and New Folder.
+/// Move to Folder in the context menu of an entry. With no recent folder it is one item that opens the sheet. With
+/// recent folders it is a short menu: the 5 recent folders, then "Other…" for the sheet.
 struct MoveToFolderMenu: View {
     @EnvironmentObject var model: AppModel
     let entry: HistoryEntry
 
     /// The menu moves all the selected entries if this entry is in the selection (the Finder rule).
     var body: some View {
-        let targets = model.contextTargets(for: entry.id)
-        Menu("Move to Folder") {
-            Button(model.uncategorizedName) { model.contextMove(entry.id, to: nil) }
-                .disabled(targets.allSatisfy { $0.folder == nil })
-            if !model.moveTargets.isEmpty { Divider() }
-            ForEach(model.moveTargets, id: \.self) { folder in
-                Button(folder) { model.contextMove(entry.id, to: folder) }
-                    .disabled(targets.allSatisfy { $0.folder == folder })
+        let recent = model.recentMoveTargets
+        if recent.isEmpty {
+            Button("Move to Folder…") { model.contextStartMove(entry.id) }
+        } else {
+            let targets = model.contextTargets(for: entry.id)
+            Menu("Move to Folder") {
+                ForEach(recent, id: \.self) { folder in
+                    Button(folder) { model.contextMove(entry.id, to: folder) }
+                        .disabled(targets.allSatisfy { $0.folder == folder })
+                }
+                Divider()
+                Button("Other…") { model.contextStartMove(entry.id) }
             }
-            Divider()
-            Button("New Folder…") { model.contextNewFolder(entry.id) }
         }
     }
 }
@@ -563,6 +595,7 @@ struct MultiSelectionSummary: View {
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.secondary)
             Text("\(entries.count) entries selected").font(.title3.weight(.semibold))
+                .contentTransition(.numericText())
             HStack(spacing: 10) {
                 ForEach(FMClass.allCases, id: \.self) { cls in
                     let n = entries.filter { $0.cls == cls }.count
@@ -574,7 +607,7 @@ struct MultiSelectionSummary: View {
                     }
                 }
             }
-            Text("Delete: press Delete, or select File > Delete.\nMove: select File > Move to Folder.")
+            Text("Delete: press Delete, or select File > Delete.\nMove: select File > Move to Folder… (Control-Command-M).")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
 ///   (`FolderOrder.dragType`), only for this app, so a folder drop never moves entries.
 /// - Drop a folder on the upper half of a folder row: the folder goes before that row. Drop it on the lower half:
 ///   the folder goes after that row. Drop it on "No Folder": the folder goes last. A line shows the new position.
-/// - Drop an entry (plain text: the entry id) on a group row: the entry goes to that folder, or to no folder.
+/// - Drop entries (plain text: the entry ids, one on each line) on a group row: the entries go to that folder, or to
+///   no folder. A drag of a selected row takes all the selected entries.
 /// - "No Folder" cannot be dragged. It stays after the folders.
 extension UTType {
     static let fmFolder = UTType(exportedAs: FolderOrder.dragType)
@@ -136,7 +137,7 @@ struct GroupDropDelegate: DropDelegate {
         }
     }
 
-    /// An entry drop: the entry id is UTF-8 plain text.
+    /// An entry drop: the entry ids are UTF-8 plain text, one id on each line.
     private func moveEntry(_ info: DropInfo, to target: String?) -> Bool {
         let model = model
         guard let provider = info.itemProviders(for: [.plainText, .text]).first,
@@ -144,9 +145,10 @@ struct GroupDropDelegate: DropDelegate {
                   provider.hasItemConformingToTypeIdentifier($0.identifier) })
         else { return false }
         provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
-            guard let data, let id = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !id.isEmpty else { return }
-            DispatchQueue.main.async { model.move(id, to: target) }
+            guard let data, let text = String(data: data, encoding: .utf8) else { return }
+            let ids = AppModel.droppedIDs(text)
+            guard !ids.isEmpty else { return }
+            DispatchQueue.main.async { model.move(ids: ids, to: target) }
         }
         return true
     }
