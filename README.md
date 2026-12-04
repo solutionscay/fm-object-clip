@@ -19,7 +19,16 @@ fm-object-clip keeps only FileMaker objects. It never keeps plain text, and no s
 
 ## Install
 
-There is no download yet. You build the app from the source code.
+### Download the app
+
+1. Go to the [latest release](https://github.com/solutionscay/fm-object-clip/releases/latest) and download `FMObjectClip-<version>.zip`. The app is signed with a Developer ID and notarized by Apple.
+2. Unzip the file.
+3. Drag `FMObjectClip.app` to your `Applications` folder.
+4. Open the app.
+
+Later updates install from inside the app. Select **FMObjectClip > Check for Updates…**.
+
+### Build from the source code
 
 1. Install Xcode or the Xcode Command Line Tools (`xcode-select --install`).
 2. Get the source code and build the app:
