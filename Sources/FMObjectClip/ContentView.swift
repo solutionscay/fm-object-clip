@@ -60,13 +60,15 @@ struct ContentView: View {
             list
                 .overlay(alignment: .bottom) {
                     // A short note about the last action, for example "Moved to Uncategorized" after an unarchive.
-                    if let notice = model.notice {
-                        NoticeView(text: notice)
-                            .padding(.bottom, 14)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    ZStack {
+                        if let notice = model.notice {
+                            NoticeView(text: notice)
+                                .padding(.bottom, 14)
+                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
                     }
+                    .animation(.easeOut(duration: 0.2), value: model.notice)
                 }
-                .animation(.easeOut(duration: 0.2), value: model.notice)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if model.showArchived { ArchiveBanner() }
                 }
@@ -148,11 +150,15 @@ struct ContentView: View {
                         }
                     }
                 }
+                // A filter changes the visible rows immediately, even in an animated picker transaction.
+                .animation(nil, value: model.filter)
+                .animation(nil, value: model.search)
+                .animation(nil, value: model.showArchived)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
             }
             .onChange(of: model.listSelection.focus) { id in
-                if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
+                if let id { proxy.scrollTo(id) }
             }
             .overlay {
                 if model.rows.isEmpty {
@@ -272,10 +278,10 @@ struct ContentView: View {
                 model.deleteSelected()
             case 123:
                 guard text == nil else { return event }  // in the search field, the arrows move the cursor
-                withAnimation(.easeOut(duration: 0.15)) { model.collapseCurrentGroup() }
+                model.collapseCurrentGroup()
             case 124:
                 guard text == nil else { return event }
-                withAnimation(.easeOut(duration: 0.15)) { model.expandCurrentGroup() }
+                model.expandCurrentGroup()
             default: return event
             }
             return nil
@@ -484,9 +490,7 @@ struct GroupRow: View {
             if let folder { model.selectedFolder = folder } else { model.selectedFolder = nil; model.selectedNoFolder = true }
             model.focusList()
             guard !filtering else { return }
-            withAnimation(.easeOut(duration: 0.15)) {
-                if let folder { model.toggleFolder(folder) } else { model.noFolderExpanded.toggle() }
-            }
+            if let folder { model.toggleFolder(folder) } else { model.noFolderExpanded.toggle() }
         }
         .contextMenu {
             if let folder {
