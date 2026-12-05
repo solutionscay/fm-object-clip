@@ -6,6 +6,7 @@ struct ContentView: View {
     @EnvironmentObject var updater: AppUpdater
     @Environment(\.openWindow) private var openWindow
     @Environment(\.undoManager) private var undoManager
+    @State private var dropFeedback = ListDropFeedback()
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -58,6 +59,9 @@ struct ContentView: View {
     private var history: some View {
         HStack(spacing: 0) {
             list
+                .environmentObject(dropFeedback)
+                .modifier(DragSessionCleanup(feedback: dropFeedback))
+                .onDisappear { dropFeedback.clear() }
                 .overlay(alignment: .bottom) {
                     // A short note about the last action, for example "Moved to Uncategorized" after an unarchive.
                     ZStack {
@@ -158,6 +162,7 @@ struct ContentView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
             }
+            .onChange(of: rows) { _ in dropFeedback.clear() }
             .onChange(of: model.listSelection.focus) { id in
                 if let id { proxy.scrollTo(id) }
             }
@@ -238,7 +243,9 @@ struct ContentView: View {
         installMouseMonitor()
         guard keyMonitor == nil else { return }
         let model = model
+        let feedback = dropFeedback
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { feedback.clear() }
             // The delete question: Escape always cancels. For a folder, Return is on Cancel (the default button),
             // so Cancel has no Escape key of its own.
             if event.keyCode == 53, model.deleteRequest != nil {
@@ -362,7 +369,7 @@ struct ContentView: View {
 /// An entry under a group row has an indent and a thin vertical guide line, so you can see the group it is in.
 struct EntryRow: View {
     @EnvironmentObject var model: AppModel
-    @State private var line: VerticalEdge?
+    @EnvironmentObject var feedback: ListDropFeedback
     let entry: HistoryEntry
     let number: Int
     let selected: Bool
@@ -415,10 +422,16 @@ struct EntryRow: View {
                     .padding(.leading, Self.guideX)
             }
         }
-        .onDrop(of: [.plainText, .text], delegate: EntryDropDelegate(
-            model: model, anchor: entry.id, height: Self.height + 2, line: $line))
-        .overlay(InsertionLine(edge: line))
+        .onDrop(of: [.plainText, .text], delegate: ListRowDropDelegate(
+            model: model, feedback: feedback, row: .clip(entry.id), middle: (Self.height + 2) / 2))
+        .overlay {
+            InsertionLine(edge: feedback.target?.row == .clip(entry.id) ? feedback.target?.edge : nil)
+                .padding(.leading, (indented ? Self.indent : 0) + 8)
+                .padding(.trailing, 8)
+                .allowsHitTesting(false)
+        }
         .onHover { hover = $0 }
+        .onDisappear { feedback.exit(.clip(entry.id)) }
         .help("\(entry.cls.label) · \(entry.displayTitle)\n\(ContentView.displayTime(entry.time))")
         .animation(.easeOut(duration: 0.12), value: selected)
         .animation(.easeOut(duration: 0.15), value: copied)
@@ -440,9 +453,7 @@ struct GroupRow: View {
     /// The first row of the list has less space above it.
     let first: Bool
     @State private var hover = false
-    @State private var targeted = false
-    @State private var dropActive = false
-    @State private var line: VerticalEdge?
+    @EnvironmentObject var feedback: ListDropFeedback
 
     private var archived: Bool { folder.map(model.isFolderArchived) ?? false }
 
@@ -478,19 +489,27 @@ struct GroupRow: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 28)
-        .background(RowBackground(selected: (folder != nil ? model.selectedFolder == folder : model.selectedNoFolder) || targeted,
+        .background(RowBackground(selected: folder != nil ? model.selectedFolder == folder : model.selectedNoFolder,
                                   hover: hover, cornerRadius: 7))
-        .overlay(InsertionLine(edge: line))
+        .overlay {
+            if let target = feedback.target, target.row == .header(folder) {
+                if let edge = target.edge {
+                    InsertionLine(edge: edge)
+                        .padding(.leading, 26)
+                        .padding(.trailing, 8)
+                } else {
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .modifier(FolderDragSource(folder: folder))
         .padding(.top, first ? 0 : 10)
         .padding(.bottom, 2)
-        .onHover {
-            hover = $0
-            // A safety net: no drag is over the row when the pointer moves over it again or leaves it.
-            targeted = false
-            line = nil
-        }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
         .onTapGesture {
             model.selection = nil
             if let folder { model.selectedFolder = folder } else { model.selectedFolder = nil; model.selectedNoFolder = true }
@@ -510,9 +529,9 @@ struct GroupRow: View {
             }
             Button("New Folder…") { model.startNewFolder() }
         }
-        .onDrop(of: [.fmFolder, .plainText, .text], delegate: GroupDropDelegate(
-            model: model, folder: folder, top: first ? 0 : 10, height: 28, active: $dropActive,
-            targeted: $targeted, line: $line))
+        .onDrop(of: [.fmFolder, .plainText, .text], delegate: ListRowDropDelegate(
+            model: model, feedback: feedback, row: .header(folder), middle: (first ? 0 : 10) + 14))
+        .onDisappear { feedback.exit(.header(folder)) }
         .help(expanded ? "Click to collapse" : "Click to expand")
     }
 }

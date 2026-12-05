@@ -5,25 +5,60 @@ import XCTest
 
 /// The fixes from the UI check of #3/#5: the drop operation of a group row, the limit text, and the footer path.
 final class UICheckFixTests: XCTestCase {
-    /// The branch of a drop comes from `hasItemsConforming(to: [.fmFolder])`: an entry drag is never a folder drop.
-    func testPayloadOfDrop() {
-        XCTAssertEqual(GroupDropPayload.of(hasFolderItems: true), .folder)
-        XCTAssertEqual(GroupDropPayload.of(hasFolderItems: false), .entry)
+    func testOnlyTheCurrentDropTargetCanUpdateOrExit() {
+        let feedback = ListDropFeedback()
+        let first = ListDropTarget(row: .clip("Invoice 7"), edge: .bottom)
+        let header = ListDropTarget(row: .header("Customers"), edge: nil)
+        let second = ListDropTarget(row: .clip("Customer 1"), edge: .bottom)
+        feedback.enter(first)
+        feedback.enter(header)
+        feedback.exit(first.row)
+        XCTAssertEqual(feedback.target, header)
+        feedback.enter(second)
+        feedback.update(first)
+        feedback.exit(header.row)
+        XCTAssertEqual(feedback.target, second)
+        feedback.exit(second.row)
+        feedback.update(second)
+        XCTAssertNil(feedback.target)
+
+        feedback.enter(second)
+        feedback.clear() // Drop, cancellation, list change or disappearance.
+        feedback.update(second)
+        XCTAssertNil(feedback.target)
     }
 
-    /// The row feedback: a fill for an entry drag, a line for a folder drag, and nothing once the drag is not
-    /// active (a late `dropUpdated` after the drop must not bring the fill back).
-    func testDropFeedback() {
-        var f = GroupDropPayload.feedback(.entry, active: true, after: false)
-        XCTAssertTrue(f.targeted); XCTAssertNil(f.line)
-        f = GroupDropPayload.feedback(.folder, active: true, after: false)
-        XCTAssertFalse(f.targeted); XCTAssertEqual(f.line, .top)
-        f = GroupDropPayload.feedback(.folder, active: true, after: true)
-        XCTAssertFalse(f.targeted); XCTAssertEqual(f.line, .bottom)
-        for payload in [GroupDropPayload.entry, .folder] {
-            f = GroupDropPayload.feedback(payload, active: false, after: true)
-            XCTAssertFalse(f.targeted); XCTAssertNil(f.line)
+    func testClipAndFolderDropsAtTheSectionBoundary() {
+        let header = DropRow.header("Customers")
+        func target(_ row: DropRow, folderDrag: Bool, y: CGFloat) -> ListDropTarget? {
+            ListDropTarget.resolve(row: row, folderDrag: folderDrag, y: y, middle: 14, previous: nil)
         }
+        XCTAssertEqual(target(.clip("Invoice 7"), folderDrag: false, y: 27),
+                       ListDropTarget(row: .clip("Invoice 7"), edge: .bottom))
+        XCTAssertEqual(target(header, folderDrag: false, y: 0), ListDropTarget(row: header, edge: nil))
+        XCTAssertEqual(target(header, folderDrag: false, y: 27), ListDropTarget(row: header, edge: nil))
+        XCTAssertEqual(target(header, folderDrag: true, y: 0)?.edge, .top)
+        XCTAssertEqual(target(header, folderDrag: true, y: 27)?.edge, .bottom)
+        XCTAssertEqual(target(.header(nil), folderDrag: true, y: 27)?.edge, .top)
+        XCTAssertNil(target(.clip("Invoice 7"), folderDrag: true, y: 27))
+    }
+
+    func testCrossingTheMidpointDoesNotFlicker() throws {
+        let feedback = ListDropFeedback()
+        defer { feedback.clear() }
+        let row = DropRow.clip("Invoice 7")
+        func target(at y: CGFloat) throws -> ListDropTarget {
+            try XCTUnwrap(ListDropTarget.resolve(row: row, folderDrag: false, y: y,
+                                                 middle: 14, previous: feedback.target))
+        }
+        var changes: [VerticalEdge?] = []
+        let observation = feedback.$target.sink { changes.append($0?.edge) }
+        defer { observation.cancel() }
+        feedback.enter(try target(at: 10))
+        for y: CGFloat in [13, 14, 15, 14, 17, 15, 14, 13, 11] {
+            feedback.update(try target(at: y))
+        }
+        XCTAssertEqual(changes, [nil, .top, .bottom, .top])
     }
 
     func testLimitFromText() {
