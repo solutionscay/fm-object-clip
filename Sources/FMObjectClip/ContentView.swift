@@ -131,21 +131,22 @@ struct ContentView: View {
     /// Custom rows instead of List, so that the selection is a soft tint and not the accent fill.
     /// Click selects, double-click copies. The key monitor gives Up, Down, Return and Delete.
     private var list: some View {
-        ScrollViewReader { proxy in
+        let rows = model.rows
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(model.rows) { row in
+                    ForEach(rows) { row in
                         switch row.kind {
                         case .folder(let name, let count, let expanded):
                             GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
-                                     first: row.id == model.rows.first?.id)
+                                     first: row.id == rows.first?.id)
                                 .transition(rowTransition)
                         case .noFolder(let count, let expanded):
                             GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
-                                     first: row.id == model.rows.first?.id)
+                                     first: row.id == rows.first?.id)
                                 .transition(rowTransition)
-                        case .entry(let entry, let indented):
-                            entryRow(entry, indented: indented)
+                        case .entry(let clip, let indented):
+                            entryRow(clip.entry, number: clip.number, indented: indented)
                                 .transition(rowTransition)
                         }
                     }
@@ -161,7 +162,7 @@ struct ContentView: View {
                 if let id { proxy.scrollTo(id) }
             }
             .overlay {
-                if model.rows.isEmpty {
+                if rows.isEmpty {
                     Text(model.showArchived
                          ? (model.isFiltering ? "No archived entries match." : "No archived folders or entries.\nTo archive, right-click a folder or an entry.")
                          : model.entries.isEmpty && model.folders.isEmpty
@@ -181,8 +182,8 @@ struct ContentView: View {
         reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity)
     }
 
-    private func entryRow(_ entry: HistoryEntry, indented: Bool) -> some View {
-        EntryRow(entry: entry, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
+    private func entryRow(_ entry: HistoryEntry, number: Int, indented: Bool) -> some View {
+        EntryRow(entry: entry, number: number, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
             .id(entry.id)
             // A drag of a selected row takes all the selected entries (one id on each line).
             .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
@@ -363,6 +364,7 @@ struct EntryRow: View {
     @EnvironmentObject var model: AppModel
     @State private var line: VerticalEdge?
     let entry: HistoryEntry
+    let number: Int
     let selected: Bool
     var indented = true
     /// True for about one second after a copy of this entry: the row shows "Copied" in place of the time.
@@ -376,12 +378,10 @@ struct EntryRow: View {
     var body: some View {
         HStack(spacing: 8) {
             TypeBadge(cls: entry.cls, compact: true)
-            if let order = entry.order {
-                Text(verbatim: String(order))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Order \(order)")
-            }
+            Text(verbatim: String(number))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Clip \(number)")
             Text(entry.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)

@@ -21,8 +21,8 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     }
     /// Position within a manually arranged group. New arrivals follow its arranged entries.
     public var position: Int? = nil
-    /// The user-facing number for the same zero-based position that dragging assigns.
-    public var order: Int? {
+    /// The one-based sort hint accepted by FOPO and CLI add.
+    public var sortHint: Int? {
         guard let position, position >= 0, position < Int.max else { return nil }
         return position + 1
     }
@@ -406,7 +406,11 @@ public final class HistoryStore {
             var dragged = Set<String>()
             let moving = ids.filter { byID[$0] != nil && dragged.insert($0).inserted }
             guard !moving.isEmpty else { return }
-            let group = entries.filter { $0.folder == anchor.folder }
+            let archived = Set(archivedFolders)
+            let archiveView = HistoryTree.isArchived(anchor, archivedFolders: archived)
+            let group = entries.filter {
+                $0.folder == anchor.folder && HistoryTree.isArchived($0, archivedFolders: archived) == archiveView
+            }
             var order = HistoryTree.ordered(group, sortByName: anchor.folder != nil)
                 .map(\.id).filter { !dragged.contains($0) }
             guard let target = order.firstIndex(of: anchorID) else { return }

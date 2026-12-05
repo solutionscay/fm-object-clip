@@ -11,10 +11,10 @@ Usage: fm-object-clip-cli [--history DIR] [--json] COMMAND [ARGS]
 
 Read commands:
   list [--folder NAME | --no-folder] [--active | --archived] [--class C] [--search TEXT] [--limit N]
-                              the entries, newest first; --active: not archived, --archived: archived
-                              (the entry or its folder); with neither, all the entries
-  show ID                     the data of one entry
-  xml ID                      the stored XML bytes of the entry, to stdout
+                              active entries in app order by default; --archived selects the archive
+                              last text column and JSON number: place in the full folder
+  show CLIP                   the data of one entry
+  xml CLIP                    the stored XML bytes of the entry, to stdout
   folders                     the folders, the number of entries in each, and "archived" for an
                               archived folder
   info                        the FileMaker objects on the clipboard now
@@ -23,9 +23,9 @@ Write commands:
   add FILE.xml --class C [--name NAME] [--folder NAME] [--order N] [--force]
                               add an entry from a file (same rules as a capture: the same class
                               and XML gives no new entry, it updates the name and the folder);
-                              --order N sets a positive sort number within the folder
+                              --order N supplies a positive sort hint within the folder
                               XML2 with a portal child outside the first row stops, unless --force
-  restore ID [--force]        put the entry on the clipboard, with its class (then Cmd+V in FileMaker);
+  restore CLIP [--force]      put the entry on the clipboard, with its class (then Cmd+V in FileMaker);
                               the same portal check as add, unless --force
   rename ID NAME              give the entry a name; NAME "" gives the automatic title again
   move ID FOLDER              move the entry to the folder (made if necessary)
@@ -63,6 +63,8 @@ Other:
   help, --help                this text
 
 Options:
+  CLIP            ID, --folder NAME NUMBER, or --no-folder NUMBER (1-based);
+                  use --archived for a number in the archive view
   --history DIR   the history folder (default: \(HistoryStore.defaultFolder.path))
   --json          JSON output (an entry, a list of entries, a folder, a list of folders, or
                   the counts of a backup command)
@@ -140,10 +142,10 @@ struct Arguments {
 // MARK: - Output
 
 /// The JSON of an entry. These field names are stable (see the Command-Line Tool page of the wiki).
-func entryJSON(_ e: HistoryEntry, _ store: HistoryStore) -> [String: Any] {
+func entryJSON(_ e: HistoryEntry, _ store: HistoryStore, number: Int? = nil) -> [String: Any] {
     let url = store.fileURL(for: e)
     let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
-    return [
+    var json: [String: Any] = [
         "id": e.id,
         "class": e.cls.rawValue,
         "type": e.cls.label,
@@ -151,7 +153,7 @@ func entryJSON(_ e: HistoryEntry, _ store: HistoryStore) -> [String: Any] {
         "autoTitle": e.title,
         "name": e.name as Any? ?? NSNull(),
         "folder": e.folder as Any? ?? NSNull(),
-        "order": e.order as Any? ?? NSNull(),
+        "order": e.sortHint as Any? ?? NSNull(),
         "time": e.time,
         "sha256": e.sha256,
         "source": e.source,
@@ -160,6 +162,8 @@ func entryJSON(_ e: HistoryEntry, _ store: HistoryStore) -> [String: Any] {
         "canonical": store.canonicalKey(for: e) as Any? ?? NSNull(),
         "archived": store.isArchived(e),
     ]
+    if let number { json["number"] = number }
+    return json
 }
 
 func folderJSON(_ name: String, _ store: HistoryStore) -> [String: Any] {
@@ -212,62 +216,91 @@ func need(_ args: Arguments, _ count: Int, _ form: String) throws {
     guard args.positional.count == count else { throw fail(.usage, "usage: fm-object-clip-cli \(form)") }
 }
 
-func entryOrFail(_ store: HistoryStore, _ id: String) throws -> HistoryEntry {
-    guard let e = store.entry(id: id) else { throw fail(.notFound, "no entry with the id \(id)") }
-    return e
+/// Use the expanded tree for both listing and lookup, including its folder order and archive rules.
+func numberedEntries(_ store: HistoryStore, archived: Bool) -> [NumberedEntry] {
+    HistoryTree.rows(entries: store.entries, folders: store.folders, expanded: Set(store.folders),
+                     active: false, archivedFolders: Set(store.archivedFolders), showArchived: archived) { _ in true }
+        .compactMap { row in
+            if case .entry(let clip, _) = row.kind { return clip }
+            return nil
+        }
 }
 
-func run(_ args: Arguments) throws {
+func folderScope(_ args: Arguments, store: HistoryStore) throws -> HistoryStore.FolderScope {
+    if let name = args.values["--folder"] {
+        guard !args.flags.contains("--no-folder") else { throw fail(.usage, "give --folder or --no-folder, not both") }
+        guard let folder = store.existingFolder(name) else { throw fail(.notFound, "no folder with the name \(name)") }
+        return .folder(folder)
+    }
+    return args.flags.contains("--no-folder") ? .none : .any
+}
+
+func resolveClip(_ store: HistoryStore, _ args: Arguments) throws -> NumberedEntry {
+    let value = args.positional[1]
+    let scope = try folderScope(args, store: store)
+    if scope == .any {
+        guard let entry = store.entry(id: value),
+              let clip = numberedEntries(store, archived: store.isArchived(entry)).first(where: { $0.entry.id == value })
+        else { throw fail(.notFound, "no entry with the id \(value)") }
+        return clip
+    }
+    guard let number = FMPasteboard.parseOrder(value) else { throw fail(.usage, "clip number must be a positive integer") }
+    let folder: String?
+    if case .folder(let name) = scope { folder = name } else { folder = nil }
+    let clips = numberedEntries(store, archived: args.flags.contains("--archived")).filter { $0.entry.folder == folder }
+    guard let clip = clips.first(where: { $0.number == number }) else {
+        throw fail(.notFound, "clip \(number) is out of range in \(folder ?? store.settings.displayName) (\(clips.count) clips)")
+    }
+    return clip
+}
+
+func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
     let p = args.positional
     if args.flags.contains("--help") || args.flags.contains("-h") || p.first == "help" || p.isEmpty {
         print(usage)
         return
     }
     if p[0] != "add", args.values["--order"] != nil { throw fail(.usage, "--order is only valid with add") }
+    if args.flags.contains("--archived") && args.flags.contains("--active") { throw fail(.usage, "give --active or --archived, not both") }
     switch p[0] {
     case "list":
         try need(args, 1, "list [--folder NAME | --no-folder] [--active | --archived] [--class C] [--search TEXT] [--limit N]")
-        if args.values["--folder"] != nil && args.flags.contains("--no-folder") {
-            throw fail(.usage, "give --folder or --no-folder, not both")
-        }
-        if args.flags.contains("--active") && args.flags.contains("--archived") {
-            throw fail(.usage, "give --active or --archived, not both")
-        }
-        let archive: HistoryStore.ArchiveScope = args.flags.contains("--active") ? .active
-            : args.flags.contains("--archived") ? .archived : .all
+        let archived = args.flags.contains("--archived")
         var limit: Int?
         if let raw = args.values["--limit"] {
             guard let n = Int(raw), n >= 0 else { throw fail(.usage, "--limit needs a number of 0 or more") }
             limit = n
         }
         let store = try openStore(args)
-        var scope = HistoryStore.FolderScope.any
-        if let f = args.values["--folder"] {
-            guard let existing = store.existingFolder(f) else { throw fail(.notFound, "no folder with the name \(f)") }
-            scope = .folder(existing)
-        } else if args.flags.contains("--no-folder") {
-            scope = .none
+        let scope = try folderScope(args, store: store)
+        let matches = store.query(scope: scope, archive: archived ? .archived : .active,
+                                  cls: try parseClass(args.values["--class"]), search: args.values["--search"])
+        let ids = Set(matches.map(\.id))
+        let result = numberedEntries(store, archived: archived).filter { ids.contains($0.entry.id) }.prefix(limit ?? Int.max)
+        if args.json {
+            printJSON(result.map { entryJSON($0.entry, store, number: $0.number) })
+        } else {
+            for clip in result { print(line(clip.entry, store) + "\t\(clip.number)") }
         }
-        let result = store.query(scope: scope, archive: archive, cls: try parseClass(args.values["--class"]),
-                                 search: args.values["--search"], limit: limit)
-        if args.json { printJSON(result.map { entryJSON($0, store) }) } else { result.forEach { print(line($0, store)) } }
 
     case "show":
-        try need(args, 2, "show ID")
+        try need(args, 2, "show CLIP")
         let store = try openStore(args)
-        let e = try entryOrFail(store, p[1])
+        let clip = try resolveClip(store, args)
+        let e = clip.entry
         if args.json {
-            printJSON(entryJSON(e, store))
+            printJSON(entryJSON(e, store, number: clip.number))
         } else {
-            for (k, v) in entryJSON(e, store).sorted(by: { $0.key < $1.key }) {
+            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) {
                 print("\(k): \(v is NSNull ? "-" : "\(v)")")
             }
         }
 
     case "xml":
-        try need(args, 2, "xml ID")
+        try need(args, 2, "xml CLIP")
         let store = try openStore(args)
-        let e = try entryOrFail(store, p[1])
+        let clip = try resolveClip(store, args)
+        let e = clip.entry
         do { FileHandle.standardOutput.write(try store.data(for: e)) } catch {
             throw fail(.error, "cannot read \(store.fileURL(for: e).path): \(error.localizedDescription)")
         }
@@ -311,12 +344,13 @@ func run(_ args: Arguments) throws {
         if args.json { printJSON(entryJSON(e, store)) } else { print(line(e)) }
 
     case "restore":
-        try need(args, 2, "restore ID [--force]")
+        try need(args, 2, "restore CLIP [--force]")
         let store = try openStore(args)
-        let e = try entryOrFail(store, p[1])
+        let clip = try resolveClip(store, args)
+        let e = clip.entry
         try refuseBadPortals(e.cls, try store.data(for: e), args)
-        guard try store.copy(e) != nil else { throw fail(.error, "the clipboard refused the data") }
-        if args.json { printJSON(entryJSON(e, store)) } else { print("clipboard set: \(e.cls.rawValue), \(e.displayTitle)") }
+        guard try store.copy(e, to: pasteboard ?? .general) != nil else { throw fail(.error, "the clipboard refused the data") }
+        if args.json { printJSON(entryJSON(e, store, number: clip.number)) } else { print("clipboard set: \(e.cls.rawValue), \(e.displayTitle)") }
 
     case "rename":
         try need(args, 3, "rename ID NAME")

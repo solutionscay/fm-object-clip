@@ -95,17 +95,22 @@ To test or to make screenshots without your real history, start the app with `-H
 
 ## Entry order
 
-An agent can give a clip a name, folder and independent sort number. For example:
+Every clip shows its current one-based place in its folder or in Uncategorized. The app numbers the full active folder before applying search or type filters. A clip shown as 2 keeps that number when a search hides clip 1. The archive view numbers its folders independently. Capture, deletion, archive, moves and drag operations can change which clip occupies a number. Use the entry ID when a reference must survive edits.
 
 ```sh
-fm-object-clip-cli add invoice.xml --class XMSS --name "Invoice" --folder "Billing" --order 10
+fm-object-clip-cli list --folder Invoicing
+fm-object-clip-cli show --folder Invoicing 2
+fm-object-clip-cli restore --folder Invoicing 2
+fm-object-clip-cli xml --no-folder 3
 ```
 
-For clipboard capture, declare `FOPO` (pasteboard type `CorePasteboardFlavorType 0x464F504F`) alongside the FileMaker XML and any `FOPN` name and `FOPF` folder. Set its data to a positive integer in UTF-8 ASCII digits, for example `10`. Leading zeros and surrounding whitespace are accepted. Invalid or overflowing values are ignored on capture and rejected by the CLI. A duplicate capture can update just the number. Omitting it keeps the current number in the same folder.
+CLI `list` follows the active app view by default. Pass `--archived` to list or address archived clips. Text listings append the folder number as the last tab-separated field. In JSON, `number` is the current place. Folder, class, search and limit filters preserve these numbers. With no folder selector, `show`, `xml` and `restore` take the entry ID as before.
 
-Numbered entries show the number before the name and sort first, lowest number first. Ties and unnumbered entries in a mixed folder are newest first. Folders with no numbers keep their previous ordering. A drop above or below a clip assigns consecutive numbers starting at 1 to the destination folder, including Uncategorized. Moving to another folder by its header clears the old folder position. Copy Name returns the complete entry name. Copy Entry and CLI restore use the captured XML bytes.
+An agent can supply a sort hint with `add --order 10` or the `FOPO` clipboard class (pasteboard type `CorePasteboardFlavorType 0x464F504F`). Declare it alongside the FileMaker XML and optional `FOPN` name and `FOPF` folder. Encode a positive integer using UTF-8 ASCII digits. Leading zeros and surrounding whitespace are accepted. Capture ignores invalid or overflowing values. The CLI rejects them.
 
-The history index and backups store only the optional zero-based `position`. The displayed number, clipboard value and CLI JSON `order` equal `position + 1`. An absent position has no number. CLI `list` still reports capture chronology.
+A duplicate capture can update just the hint. Omitting it keeps the current hint in the same folder. Clips with hints sort first, lowest hint first. Ties and clips without hints in a mixed folder sort newest first. With no hints, named folders keep their existing natural-name or newest-first order. Uncategorized defaults to newest first. Dropping above or below a clip updates sort keys in the destination group. Moving to another folder by its header clears the old sort key.
+
+The index and backups store the optional zero-based sort key `position`. Entry JSON exposes the corresponding one-based hint as `order`. The displayed `number` is calculated from the current folder contents. Copy Name returns the full name. Copy Entry and CLI restore use the captured XML bytes.
 
 The wiki’s [Clipboard Format](https://github.com/solutionscay/fm-object-clip/wiki/Clipboard-Format) page needs the `FOPO` class and encoding above.
 

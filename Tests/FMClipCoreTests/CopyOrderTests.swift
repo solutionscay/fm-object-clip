@@ -212,7 +212,7 @@ final class CopyOrderTests: XCTestCase {
             switch row.kind {
             case .folder(let n, _, _): inside = n == name
             case .noFolder: inside = name == ""
-            case .entry(let e, _): if inside { names.append(e.displayTitle) }
+            case .entry(let e, _): if inside { names.append(e.entry.displayTitle) }
             }
         }
         return names

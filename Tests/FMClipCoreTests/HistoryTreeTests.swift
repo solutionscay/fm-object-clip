@@ -23,14 +23,14 @@ final class HistoryTreeTests: XCTestCase {
         XCTAssertEqual(rows[0].kind, .folder(name: "Project A", count: 2, expanded: false))
         XCTAssertEqual(rows[2].kind, .folder(name: "Unused", count: 0, expanded: false))  // empty folders show
         XCTAssertEqual(rows[3].kind, .noFolder(count: 2, expanded: true))  // "No Folder" is open by default
-        XCTAssertEqual(rows[4].kind, .entry(entries[3], indented: true))  // each entry is under a group row
+        XCTAssertEqual(rows[4].kind, .entry(NumberedEntry(entry: entries[3], number: 1), indented: true))  // each entry is under a group row
     }
 
     func testExpandedFolderShowsItsEntriesIndented() {
         let rows = HistoryTree.rows(entries: entries, folders: folders, expanded: ["Project A"], active: false) { _ in true }
         XCTAssertEqual(ids(rows), ["folder:Project A", "a", "b", "folder:Project B", "folder:Unused", "no-folder", "d", "e"])
         XCTAssertEqual(rows[0].kind, .folder(name: "Project A", count: 2, expanded: true))
-        XCTAssertEqual(rows[1].kind, .entry(entries[0], indented: true))
+        XCTAssertEqual(rows[1].kind, .entry(NumberedEntry(entry: entries[0], number: 1), indented: true))
     }
 
     func testFilterShowsOnlyFoldersWithAMatchExpanded() {

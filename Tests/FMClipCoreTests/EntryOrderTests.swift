@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import FMClipCore
 @testable import FMObjectClip
+@testable import fm_object_clip_cli
 
 final class EntryOrderTests: XCTestCase {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -26,7 +27,7 @@ final class EntryOrderTests: XCTestCase {
         XCTAssertTrue(watcher.poll().isEmpty)
         XCTAssertEqual(watcher.poll().first?.order, 7)
         let entry = try XCTUnwrap(store.entries.first)
-        XCTAssertEqual(entry.order, 7)
+        XCTAssertEqual(entry.sortHint, 7)
         model.copyName(entry, to: board)
         XCTAssertEqual(board.string(forType: .string), "01 Invoice")
         try store.copy(entry, to: board)
@@ -35,9 +36,9 @@ final class EntryOrderTests: XCTestCase {
 
         // An explicit order alone counts as new metadata, even after restoring the same XML.
         model.capture([FMObject(cls: .XMSS, data: xml, order: 9)])
-        XCTAssertEqual(store.entry(id: entry.id)?.order, 9)
+        XCTAssertEqual(store.entry(id: entry.id)?.sortHint, 9)
         model.capture([FMObject(cls: .XMSS, data: xml)])
-        XCTAssertEqual(store.entry(id: entry.id)?.order, 9)
+        XCTAssertEqual(store.entry(id: entry.id)?.sortHint, 9)
     }
 
     func testInvalidOrderFlavorIsIgnored() {
@@ -67,7 +68,7 @@ final class EntryOrderTests: XCTestCase {
         try restored.replace(with: backup)
         let rows = HistoryTree.ordered(restored.entries)
         XCTAssertEqual(rows.map(\.id), [e.id, d.id, a.id, b.id, c.id])
-        XCTAssertEqual(rows.map(\.order), [1, 2, 3, 4, 5])
+        XCTAssertEqual(rows.map(\.sortHint), [1, 2, 3, 4, 5])
     }
 
     func testLegacyIndexAndZeroBasedDragPosition() throws {
@@ -77,30 +78,19 @@ final class EntryOrderTests: XCTestCase {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [[String: Any]])
         XCTAssertNil(json[0]["position"])
         let reopened = try HistoryStore(folder: folder)
-        XCTAssertNil(try XCTUnwrap(reopened.entry(id: entry.id)).order)
+        XCTAssertNil(try XCTUnwrap(reopened.entry(id: entry.id)).sortHint)
         json[0]["position"] = 0
         try JSONSerialization.data(withJSONObject: json).write(to: index)
         try reopened.reload()
-        XCTAssertEqual(reopened.entry(id: entry.id)?.order, 1)
+        XCTAssertEqual(reopened.entry(id: entry.id)?.sortHint, 1)
     }
 
     func testCLIAddOrder() throws {
         let store = try HistoryStore(folder: folder)
         let input = folder.appendingPathComponent("sample.input")
         try Samples.data(for: .XMSS).write(to: input)
-        let cli = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("fm-object-clip-cli")
         func run(_ value: String) throws -> (Int32, Data) {
-            let process = Process()
-            process.executableURL = cli
-            process.arguments = ["--history", folder.path, "--json", "add", input.path, "--class", "XMSS",
-                                 "--name", "Invoice", "--order", value]
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            try process.run()
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return (process.terminationStatus, data)
+            try runCLI(["--json", "add", input.path, "--class", "XMSS", "--name", "Invoice", "--order", value])
         }
         let (status, output) = try run("015")
         XCTAssertEqual(status, 0)
@@ -109,6 +99,99 @@ final class EntryOrderTests: XCTestCase {
         XCTAssertEqual(json["name"] as? String, "Invoice")
         XCTAssertEqual(try run("-1").0, 2)
         try store.reload()
-        XCTAssertEqual(store.entries.first?.order, 15)
+        XCTAssertEqual(store.entries.first?.sortHint, 15)
+    }
+
+    private func runCLI(_ args: [String]) throws -> (Int32, Data) {
+        let process = Process()
+        process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+            .appendingPathComponent("fm-object-clip-cli")
+        process.arguments = ["--history", folder.path] + args
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, data)
+    }
+
+    func testFolderNumbersTrackChangesAndIgnoreViewFilters() throws {
+        let store = try HistoryStore(folder: folder)
+        func add(_ name: String, hint: Int? = nil) throws -> HistoryEntry {
+            try store.add(Data("<Step name=\"\(name)\"/>".utf8), cls: .XMSS, name: name, folder: "F", order: hint)
+        }
+        func check(_ expected: [HistoryEntry], folder: String? = "F", archived: Bool = false,
+                   file: StaticString = #filePath, line: UInt = #line) {
+            let rows = HistoryTree.rows(entries: store.entries, folders: store.folders, expanded: ["F"],
+                                        active: false, archivedFolders: Set(store.archivedFolders),
+                                        showArchived: archived) { _ in true }
+            let clips = rows.compactMap { row -> NumberedEntry? in
+                guard case .entry(let clip, _) = row.kind, clip.entry.folder == folder else { return nil }
+                return clip
+            }
+            XCTAssertEqual(clips.map { $0.entry.id }, expected.map(\.id), file: file, line: line)
+            XCTAssertEqual(clips.map(\.number), expected.indices.map { $0 + 1 }, file: file, line: line)
+        }
+        let a = try add("A"), b = try add("B", hint: 20), c = try add("C", hint: 20)
+        check([c, b, a])
+        try store.delete(id: c.id)
+        check([b, a])
+        try store.move(id: b.id, to: nil)
+        check([a])
+        check([b], folder: nil)
+        let d = try add("D")
+        try store.place(ids: [d.id], relativeTo: a.id, after: false)
+        check([d, a])
+        let model = AppModel(store: store, watch: false)
+        model.search = "A"
+        let found = model.rows.compactMap { row -> Int? in
+            guard case .entry(let clip, _) = row.kind, clip.entry.id == a.id else { return nil }
+            return clip.number
+        }
+        XCTAssertEqual(found, [2])
+        try store.setArchived(ids: [d.id], true)
+        check([a])
+        check([d], archived: true)
+        let e = try add("E", hint: 1)
+        check([e, a])
+        try store.setFolderArchived("F", true)
+        check([])
+        check([e, d, a], archived: true)
+    }
+
+    func testCLIListsAndAddressesTheSameFolderNumbers() throws {
+        let store = try HistoryStore(folder: folder)
+        let a = try store.add(Data("<A/>".utf8), cls: .XMFD, name: "A", folder: "Invoicing", order: 100)
+        let b = try store.add(Data("<B/>".utf8), cls: .XMSS, name: "B", folder: "Invoicing", order: 100)
+        let old = try store.add(Data("<Old/>".utf8), cls: .XMSS, folder: "Invoicing", order: 1)
+        try store.setArchived(ids: [old.id], true)
+        let loose = try store.add(Data("<Loose/>".utf8), cls: .XMSS)
+
+        func listing(_ flags: [String]) throws -> [[String: Any]] {
+            let (status, data) = try runCLI(["--json", "list"] + flags)
+            XCTAssertEqual(status, 0)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        }
+        let all = try listing([])
+        XCTAssertEqual(all.compactMap { $0["id"] as? String }, [b.id, a.id, loose.id])
+        XCTAssertEqual(all.compactMap { $0["number"] as? Int }, [1, 2, 1])
+        XCTAssertEqual(try listing(["--limit", "1"]).first?["id"] as? String, b.id)
+        let filtered = try listing(["--folder", "Invoicing", "--class", "XMFD", "--limit", "1"])
+        XCTAssertEqual(filtered.compactMap { $0["number"] as? Int }, [2])
+        let (_, text) = try runCLI(["list", "--folder", "Invoicing"])
+        XCTAssertEqual(String(decoding: text, as: UTF8.self).split(separator: "\n").map { $0.split(separator: "\t").last }, ["1", "2"])
+        XCTAssertEqual(try listing(["--archived"]).first?["id"] as? String, old.id)
+        XCTAssertEqual(try runCLI(["xml", "--no-folder", "1"]).1, try store.data(for: loose))
+        XCTAssertEqual(try runCLI(["xml", a.id]).1, try store.data(for: a))
+        let (status, data) = try runCLI(["--json", "show", "--folder", "invoicing", "2"])
+        XCTAssertEqual(status, 0)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String, a.id)
+        XCTAssertEqual(try runCLI(["show", "--folder", "Invoicing", "3"]).0, 3)
+        XCTAssertEqual(try runCLI(["show", "--no-folder", "0"]).0, 2)
+        try fm_object_clip_cli.run(Arguments(["--history", folder.path, "restore", "--folder", "Invoicing", "2"]),
+                                   pasteboard: board)
+        XCTAssertEqual(FMPasteboard.read(board), [FMObject(cls: a.cls, data: try store.data(for: a))])
+        XCTAssertEqual(try runCLI(["xml", "--archived", "--folder", "Invoicing", "1"]).1, try store.data(for: old))
     }
 }

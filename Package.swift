@@ -21,6 +21,6 @@ let package = Package(
             .product(name: "Sparkle", package: "Sparkle"),
         ]),
         // The tests read Fixtures/ by path (#filePath), so it is not a resource.
-        .testTarget(name: "FMClipCoreTests", dependencies: ["FMClipCore", "FMObjectClip"], exclude: ["Fixtures"]),
+        .testTarget(name: "FMClipCoreTests", dependencies: ["FMClipCore", "FMObjectClip", "fm-object-clip-cli"], exclude: ["Fixtures"]),
     ]
 )
