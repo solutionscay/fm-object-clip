@@ -700,6 +700,14 @@ final class AppModel: ObservableObject {
         noteChange()
     }
 
+    func place(ids: [String], relativeTo anchor: String, after: Bool) {
+        guard let store else { return }
+        do {
+            try store.place(ids: ids, relativeTo: anchor, after: after)
+            refresh()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
     func count(in folder: String) -> Int {
         entries.filter { $0.folder == folder }.count
     }

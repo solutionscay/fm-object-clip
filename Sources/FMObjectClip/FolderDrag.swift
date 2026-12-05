@@ -133,24 +133,48 @@ struct GroupDropDelegate: DropDelegate {
             }
             return true
         case .entry:
-            return moveEntry(info, to: target)
+            return loadDraggedEntries(info) { ids in model.move(ids: ids, to: target) }
         }
     }
 
-    /// An entry drop: the entry ids are UTF-8 plain text, one id on each line.
-    private func moveEntry(_ info: DropInfo, to target: String?) -> Bool {
-        let model = model
-        guard let provider = info.itemProviders(for: [.plainText, .text]).first,
-              let type = [UTType.utf8PlainText, .plainText, .text].first(where: {
-                  provider.hasItemConformingToTypeIdentifier($0.identifier) })
-        else { return false }
-        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
-            guard let data, let text = String(data: data, encoding: .utf8) else { return }
-            let ids = AppModel.droppedIDs(text)
-            guard !ids.isEmpty else { return }
-            DispatchQueue.main.async { model.move(ids: ids, to: target) }
-        }
-        return true
+}
+
+/// Entry rows share the same payload reader with folder headers.
+private func loadDraggedEntries(_ info: DropInfo, perform: @escaping ([String]) -> Void) -> Bool {
+    guard let provider = info.itemProviders(for: [.plainText, .text]).first,
+          let type = [UTType.utf8PlainText, .plainText, .text].first(where: {
+              provider.hasItemConformingToTypeIdentifier($0.identifier) })
+    else { return false }
+    provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+        guard let data, let text = String(data: data, encoding: .utf8) else { return }
+        let ids = AppModel.droppedIDs(text)
+        guard !ids.isEmpty else { return }
+        DispatchQueue.main.async { perform(ids) }
+    }
+    return true
+}
+
+struct EntryDropDelegate: DropDelegate {
+    let model: AppModel
+    let anchor: String
+    let height: CGFloat
+    @Binding var line: VerticalEdge?
+
+    func dropEntered(info: DropInfo) { updateLine(info) }
+    func dropExited(info: DropInfo) { line = nil }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        updateLine(info)
+        return DropProposal(operation: .move)
+    }
+
+    private func updateLine(_ info: DropInfo) {
+        line = info.location.y < height / 2 ? .top : .bottom
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        line = nil
+        let after = info.location.y >= height / 2
+        return loadDraggedEntries(info) { ids in model.place(ids: ids, relativeTo: anchor, after: after) }
     }
 }
 

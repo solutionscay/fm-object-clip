@@ -64,9 +64,9 @@ final class HistoryTreeTests: XCTestCase {
         XCTAssertEqual(rows[0].kind, .noFolder(count: 1, expanded: true))
     }
 
-    func testNoFolderGroupHiddenWithoutLooseEntries() {
+    func testEmptyNoFolderGroupAcceptsDrops() {
         let inFolders = Array(entries.prefix(3))
         let rows = HistoryTree.rows(entries: inFolders, folders: folders, expanded: [], active: false) { _ in true }
-        XCTAssertFalse(ids(rows).contains("no-folder"))
+        XCTAssertEqual(rows.last?.kind, .noFolder(count: 0, expanded: true))
     }
 }

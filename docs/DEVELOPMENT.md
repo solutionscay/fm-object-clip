@@ -93,6 +93,10 @@ The command-line tool has its own reference: [Command-Line Tool](https://github.
 
 To test or to make screenshots without your real history, start the app with `-HistoryFolder PATH`, for example `open -n build/FMObjectClip.app --args -HistoryFolder ~/Desktop/demo-history`. The app then uses that folder in place of the real history: it reads and writes the entries, the folders and the settings there, and the safety backups of a restore go to the `backups` folder next to it. A note under the list shows the path of the folder (`~` for your home folder), and **About fm-object-clip** shows the full path. A leading `~` is your home folder. With no argument, or an empty one, the app uses the real history. The CLI uses `--history DIR` for the same purpose.
 
+Manually arranged entries have an optional integer `position` in the history index and backups.
+The list sorts these positions within each folder, including Uncategorized. New arrivals follow the arranged entries.
+Folders without positions keep their original ordering. Capture time still controls history retention.
+
 ## Clipboard capture
 
 The app checks the clipboard (`NSPasteboard.changeCount`) every 0.4 seconds, because macOS does not send an event when the clipboard changes. After a change, the app waits until two checks in a row read the same contents, or until 1.2 seconds have gone by. Then it captures the contents one time. So a copy is in the history 0.4 to 0.8 seconds after Cmd+C, when its contents do not change. If the clipboard changes again before the capture, the app drops the first contents and waits for the new ones. Contents with no FileMaker class (for example plain text) do not wait: at the first check, the app forgets the entry that **Copy Entry** or `restore` put on the clipboard. So the next FileMaker copy of that entry moves it to the top. Any program that puts one of the FileMaker classes (`XMSS`, `XMTB`, `XMFD` or `XML2`) on the clipboard is captured the same way as FileMaker Pro.

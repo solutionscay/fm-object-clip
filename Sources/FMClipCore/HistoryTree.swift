@@ -34,8 +34,11 @@ public enum HistoryTree {
     /// The order of the entries in a folder. When each entry has a name, the order is by name, in the natural order
     /// of the Finder ("2" before "10"), so that a numbered set ("01 …" to "17 …") stays in order. Else the order is
     /// newest first. Entries with the same name stay newest first.
-    public static func ordered(_ inFolder: [HistoryEntry]) -> [HistoryEntry] {
-        guard !inFolder.isEmpty, inFolder.allSatisfy({ $0.name != nil }) else { return inFolder }
+    public static func ordered(_ inFolder: [HistoryEntry], sortByName: Bool = true) -> [HistoryEntry] {
+        if inFolder.contains(where: { $0.position != nil }) {
+            return inFolder.sorted { ($0.position ?? .max) < ($1.position ?? .max) }
+        }
+        guard sortByName, !inFolder.isEmpty, inFolder.allSatisfy({ $0.name != nil }) else { return inFolder }
         return inFolder.enumerated().sorted { a, b in
             let order = a.element.name!.localizedStandardCompare(b.element.name!)
             return order == .orderedSame ? a.offset < b.offset : order == .orderedAscending
@@ -79,9 +82,9 @@ public enum HistoryTree {
             if open { rows += shown.map { TreeRow(kind: .entry($0, indented: true)) } }
         }
         let known = Set(folders)
-        let loose = inView.filter { $0.folder == nil || !known.contains($0.folder!) }
+        let loose = ordered(inView.filter { $0.folder == nil || !known.contains($0.folder!) }, sortByName: false)
         let shownLoose = active ? loose.filter(matches) : loose
-        if !shownLoose.isEmpty {
+        if !shownLoose.isEmpty || (!active && !showArchived && !inView.isEmpty) {
             let open = active || noFolderExpanded
             rows.append(TreeRow(kind: .noFolder(count: shownLoose.count, expanded: open)))
             if open { rows += shownLoose.map { TreeRow(kind: .entry($0, indented: true)) } }

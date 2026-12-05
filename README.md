@@ -47,7 +47,7 @@ Later updates install from inside the app. Select **FMObjectClip > Check for Upd
 1. Keep the app open. In FileMaker Pro, copy script steps, tables, fields or layout objects (Cmd+C).
 2. The copy shows in the app. Double-click it to put it on the clipboard again.
 3. In FileMaker Pro, press Cmd+V.
-4. Drag entries to folders to keep them. The app keeps 500 entries in no folder, and deletes the oldest when there are more.
+4. Drag entries onto a folder or Uncategorized to move them. Drop above or below another entry to set their order. A drag includes all selected entries when it starts on a selected row. The app keeps 500 entries in no folder, and deletes the oldest when there are more.
 
 ## Documentation
 

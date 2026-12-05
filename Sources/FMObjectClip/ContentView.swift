@@ -354,6 +354,8 @@ struct ContentView: View {
 /// One compact entry row: a small type badge, the name, and a short time on the right.
 /// An entry under a group row has an indent and a thin vertical guide line, so you can see the group it is in.
 struct EntryRow: View {
+    @EnvironmentObject var model: AppModel
+    @State private var line: VerticalEdge?
     let entry: HistoryEntry
     let selected: Bool
     var indented = true
@@ -361,6 +363,7 @@ struct EntryRow: View {
     var copied = false
     @State private var hover = false
 
+    static let height: CGFloat = 26
     static let guideX: CGFloat = 17
     static let indent: CGFloat = 30
 
@@ -387,7 +390,7 @@ struct EntryRow: View {
             }
         }
         .padding(.horizontal, 8)
-        .frame(height: 26)
+        .frame(height: Self.height)
         .background(RowBackground(selected: selected, hover: hover, cornerRadius: 7))
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .padding(.leading, indented ? Self.indent : 0)
@@ -400,6 +403,9 @@ struct EntryRow: View {
                     .padding(.leading, Self.guideX)
             }
         }
+        .onDrop(of: [.plainText, .text], delegate: EntryDropDelegate(
+            model: model, anchor: entry.id, height: Self.height + 2, line: $line))
+        .overlay(InsertionLine(edge: line))
         .onHover { hover = $0 }
         .help("\(entry.cls.label) · \(entry.displayTitle)\n\(ContentView.displayTime(entry.time))")
         .animation(.easeOut(duration: 0.12), value: selected)
