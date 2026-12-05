@@ -21,6 +21,11 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     }
     /// Position within a manually arranged group. New arrivals follow its arranged entries.
     public var position: Int? = nil
+    /// The user-facing number for the same zero-based position that dragging assigns.
+    public var order: Int? {
+        guard let position, position >= 0, position < Int.max else { return nil }
+        return position + 1
+    }
     /// The canonical key of the XML (see Canonical). The duplicate check uses it. Nil for an entry from an earlier
     /// version: the store makes it when it needs it.
     public var canonical: String?
@@ -217,15 +222,16 @@ public final class HistoryStore {
     /// `isUncategorizedLabel`).
     @discardableResult
     public func add(_ data: Data, cls: FMClass, name: String? = nil, folder: String? = nil,
-                    source: String = "clipboard", now: Date = Date()) throws -> HistoryEntry {
+                    order: Int? = nil, source: String = "clipboard", now: Date = Date()) throws -> HistoryEntry {
         try withLock {
             let time = Self.isoTime(now)
             let hash = Self.sha256(data)
             let key = Canonical.key(for: data)
+            let position = order.flatMap { $0 > 0 ? $0 - 1 : nil }
             let name = Self.cleanName(name)
             var folderName = Self.cleanName(folder)
             if source == "clipboard", let f = folderName, isUncategorizedLabel(f) { folderName = nil }
-            if source == "clipboard", name == nil, folderName == nil, let restore = lastRestore(),
+            if source == "clipboard", name == nil, folderName == nil, position == nil, let restore = lastRestore(),
                restore.matches(cls: cls, sha256: hash, canonical: key),
                let i = duplicateIndex(cls: cls, sha256: hash, canonical: key) {
                 // The clipboard still holds an entry that the app or the CLI put there (Copy Entry, restore).
@@ -239,6 +245,7 @@ public final class HistoryStore {
                 entry.time = time
                 if let name { entry.name = name }
                 if let folder { entry.folder = folder }
+                if let position { entry.position = position }
                 // A new capture always shows in the main list: the entry and its folder are not archived now.
                 entry.archived = nil
                 try unarchiveFolderUnlocked(entry.folder)
@@ -250,7 +257,7 @@ public final class HistoryStore {
             try unarchiveFolderUnlocked(folder)
             let entry = HistoryEntry(id: Self.makeID(now), cls: cls, time: time,
                                      title: Titles.title(for: cls, data: data, time: time), titleVersion: Titles.version,
-                                     sha256: hash, source: source, name: name, folder: folder, canonical: key)
+                                     sha256: hash, source: source, name: name, folder: folder, position: position, canonical: key)
             try data.write(to: fileURL(for: entry), options: .atomic)
             entries.insert(entry, at: 0)
             trimToLimit()

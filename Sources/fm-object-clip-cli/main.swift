@@ -20,9 +20,10 @@ Read commands:
   info                        the FileMaker objects on the clipboard now
 
 Write commands:
-  add FILE.xml --class C [--name NAME] [--folder NAME] [--force]
+  add FILE.xml --class C [--name NAME] [--folder NAME] [--order N] [--force]
                               add an entry from a file (same rules as a capture: the same class
                               and XML gives no new entry, it updates the name and the folder);
+                              --order N sets a positive sort number within the folder
                               XML2 with a portal child outside the first row stops, unless --force
   restore ID [--force]        put the entry on the clipboard, with its class (then Cmd+V in FileMaker);
                               the same portal check as add, unless --force
@@ -98,7 +99,7 @@ struct Arguments {
     var values: [String: String] = [:]
     var flags: Set<String> = []
 
-    static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--name"]
+    static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--name", "--order"]
     static let flagOptions: Set<String> = ["--json", "--no-folder", "--help", "-h", "--force", "--replace", "--active",
                                            "--archived"]
 
@@ -150,6 +151,7 @@ func entryJSON(_ e: HistoryEntry, _ store: HistoryStore) -> [String: Any] {
         "autoTitle": e.title,
         "name": e.name as Any? ?? NSNull(),
         "folder": e.folder as Any? ?? NSNull(),
+        "order": e.order as Any? ?? NSNull(),
         "time": e.time,
         "sha256": e.sha256,
         "source": e.source,
@@ -221,6 +223,7 @@ func run(_ args: Arguments) throws {
         print(usage)
         return
     }
+    if p[0] != "add", args.values["--order"] != nil { throw fail(.usage, "--order is only valid with add") }
     switch p[0] {
     case "list":
         try need(args, 1, "list [--folder NAME | --no-folder] [--active | --archived] [--class C] [--search TEXT] [--limit N]")
@@ -281,23 +284,30 @@ func run(_ args: Arguments) throws {
         let objects = FMPasteboard.read()
         if args.json {
             printJSON(objects.map { o -> [String: Any] in
-                ["class": o.cls.rawValue, "bytes": o.data.count, "name": o.name as Any? ?? NSNull(), "folder": o.folder as Any? ?? NSNull()]
+                ["class": o.cls.rawValue, "bytes": o.data.count, "name": o.name as Any? ?? NSNull(), "folder": o.folder as Any? ?? NSNull(),
+                 "order": o.order as Any? ?? NSNull()]
             })
         } else {
             if objects.isEmpty { print("no FileMaker objects on the clipboard") }
             for o in objects {
-                print("\(o.cls.rawValue)\t\(o.data.count) bytes\(o.name.map { "\tname: \($0)" } ?? "")\(o.folder.map { "\tfolder: \($0)" } ?? "")")
+                let order = o.order.map { "\torder: \($0)" } ?? ""
+                print("\(o.cls.rawValue)\t\(o.data.count) bytes\(o.name.map { "\tname: \($0)" } ?? "")\(o.folder.map { "\tfolder: \($0)" } ?? "")\(order)")
             }
         }
 
     case "add":
-        try need(args, 2, "add FILE.xml --class C [--name NAME] [--folder NAME] [--force]")
+        try need(args, 2, "add FILE.xml --class C [--name NAME] [--folder NAME] [--order N] [--force]")
         guard let cls = try parseClass(args.values["--class"]) else { throw fail(.usage, "add needs --class C") }
+        let order = try args.values["--order"].map { text in
+            guard let number = FMPasteboard.parseOrder(text) else { throw fail(.usage, "--order needs a positive integer") }
+            return number
+        }
         guard let data = FileManager.default.contents(atPath: p[1]) else { throw fail(.notFound, "cannot read the file \(p[1])") }
         guard !data.isEmpty else { throw fail(.error, "the file \(p[1]) is empty") }
         try refuseBadPortals(cls, data, args)
         let store = try openStore(args)
-        let e = try store.add(data, cls: cls, name: args.values["--name"], folder: args.values["--folder"], source: "cli")
+        let e = try store.add(data, cls: cls, name: args.values["--name"], folder: args.values["--folder"],
+                              order: order, source: "cli")
         if args.json { printJSON(entryJSON(e, store)) } else { print(line(e)) }
 
     case "restore":
@@ -460,7 +470,7 @@ func run(_ args: Arguments) throws {
         let watcher = ClipboardWatcher(onOther: { store.forgetRestore() }) { objects in
             for obj in objects {
                 do {
-                    let e = try store.add(obj.data, cls: obj.cls, name: obj.name, folder: obj.folder)
+                    let e = try store.add(obj.data, cls: obj.cls, name: obj.name, folder: obj.folder, order: obj.order)
                     if json { printJSON(entryJSON(e, store), pretty: false) } else { print(line(e)) }
                     // A copy from FileMaker Pro is kept as it is; restore needs --force for it.
                     if let message = PortalCheck.message(cls: obj.cls, data: obj.data) {

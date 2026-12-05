@@ -376,6 +376,12 @@ struct EntryRow: View {
     var body: some View {
         HStack(spacing: 8) {
             TypeBadge(cls: entry.cls, compact: true)
+            if let order = entry.order {
+                Text(verbatim: String(order))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Order \(order)")
+            }
             Text(entry.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)

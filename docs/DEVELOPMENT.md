@@ -93,9 +93,21 @@ The command-line tool has its own reference: [Command-Line Tool](https://github.
 
 To test or to make screenshots without your real history, start the app with `-HistoryFolder PATH`, for example `open -n build/FMObjectClip.app --args -HistoryFolder ~/Desktop/demo-history`. The app then uses that folder in place of the real history: it reads and writes the entries, the folders and the settings there, and the safety backups of a restore go to the `backups` folder next to it. A note under the list shows the path of the folder (`~` for your home folder), and **About fm-object-clip** shows the full path. A leading `~` is your home folder. With no argument, or an empty one, the app uses the real history. The CLI uses `--history DIR` for the same purpose.
 
-Manually arranged entries have an optional integer `position` in the history index and backups.
-The list sorts these positions within each folder, including Uncategorized. New arrivals follow the arranged entries.
-Folders without positions keep their original ordering. Capture time still controls history retention.
+## Entry order
+
+An agent can give a clip a name, folder and independent sort number. For example:
+
+```sh
+fm-object-clip-cli add invoice.xml --class XMSS --name "Invoice" --folder "Billing" --order 10
+```
+
+For clipboard capture, declare `FOPO` (pasteboard type `CorePasteboardFlavorType 0x464F504F`) alongside the FileMaker XML and any `FOPN` name and `FOPF` folder. Set its data to a positive integer in UTF-8 ASCII digits, for example `10`. Leading zeros and surrounding whitespace are accepted. Invalid or overflowing values are ignored on capture and rejected by the CLI. A duplicate capture can update just the number. Omitting it keeps the current number in the same folder.
+
+Numbered entries show the number before the name and sort first, lowest number first. Ties and unnumbered entries in a mixed folder are newest first. Folders with no numbers keep their previous ordering. A drop above or below a clip assigns consecutive numbers starting at 1 to the destination folder, including Uncategorized. Moving to another folder by its header clears the old folder position. Copy Name returns the complete entry name. Copy Entry and CLI restore use the captured XML bytes.
+
+The history index and backups store only the optional zero-based `position`. The displayed number, clipboard value and CLI JSON `order` equal `position + 1`. An absent position has no number. CLI `list` still reports capture chronology.
+
+The wiki’s [Clipboard Format](https://github.com/solutionscay/fm-object-clip/wiki/Clipboard-Format) page needs the `FOPO` class and encoding above.
 
 ## Clipboard capture
 
