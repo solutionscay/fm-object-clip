@@ -567,9 +567,8 @@ final class AppModel: ObservableObject {
             case .newFolder(let ids):
                 let folder = try store.makeFolder(promptText)
                 if !ids.isEmpty {
-                    try store.move(ids: ids, to: folder)
-                    expandedFolders.insert(folder)
-                    noteRecentFolder(folder)
+                    moveAndSelect(ids, to: folder)
+                    return
                 }
             case .renameFolder(let old):
                 try store.renameFolder(old, to: promptText)
@@ -685,27 +684,61 @@ final class AppModel: ObservableObject {
 
     /// Moves entries to a folder, or to no folder (nil): a drop of one or more entries on a group row.
     func move(ids: [HistoryEntry.ID], to folder: String?) {
+        moveEntries(ids, to: folder, select: false)
+    }
+
+    private func moveEntries(_ ids: [String], to folder: String?, select: Bool) {
         guard let store, !ids.isEmpty else { return }
         let before = Set(store.folders)
-        var moved = false
-        animated {
-            do {
-                try store.move(ids: ids, to: folder)
-                moved = true
-            } catch { errorMessage = error.localizedDescription }
-            refresh()
-            expandNewFolders(since: before)
-        }
-        if moved { noteRecentFolder(store.existingFolder(folder ?? "")) }  // not after a failed move
-        noteChange()
+        do {
+            let undo = try store.moveWithUndo(ids: ids, to: folder)
+            let target = store.existingFolder(folder ?? "")
+            let moving = Set(ids)
+            animated {
+                refresh()
+                expandNewFolders(since: before)
+                if select { revealEntries(moving) }
+            }
+            noteRecentFolder(target)
+            let verb = moving.count == 1 ? "Move" : "Move \(moving.count) Entries"
+            registerPlacementUndo(undo, ids: moving, name: "\(verb) to \(target == nil ? "Uncategorized" : "Folder")")
+            if !undo.isEmpty { noteChange() }
+        } catch { errorMessage = error.localizedDescription }
     }
 
     func place(ids: [String], relativeTo anchor: String, after: Bool) {
         guard let store else { return }
         do {
-            try store.place(ids: ids, relativeTo: anchor, after: after)
+            let undo = try store.place(ids: ids, relativeTo: anchor, after: after)
             refresh()
+            let dragged = Set(ids)
+            let name = dragged.count == 1 ? "Reorder" : "Reorder \(dragged.count) Entries"
+            registerPlacementUndo(undo, ids: dragged, name: name)
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    private func registerPlacementUndo(_ undo: HistoryStore.PlacementUndo, ids: Set<String>, name: String) {
+        guard !undo.isEmpty, let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { model in
+            guard let store = model.store else { return }
+            do {
+                let inverse = try store.restorePlacement(undo, keeping: ids)
+                model.animated {
+                    model.refresh()
+                    model.revealEntries(ids)
+                }
+                model.registerPlacementUndo(inverse, ids: ids, name: name)
+            } catch { model.errorMessage = error.localizedDescription }
+        }
+        undoManager.setActionName(name)
+    }
+
+    /// Reveal the moved clips in their current groups, respecting the active search and archive view.
+    private func revealEntries(_ ids: Set<String>) {
+        let affected = entries.filter { ids.contains($0.id) && isArchived($0) == showArchived }
+        expandedFolders.formUnion(affected.compactMap(\.folder))
+        if affected.contains(where: { $0.folder == nil }) { noFolderExpanded = true }
+        listSelection.selectAll(order: visibleIDs.filter(ids.contains))
     }
 
     func count(in folder: String) -> Int {
@@ -994,21 +1027,7 @@ final class AppModel: ObservableObject {
 
     /// Moves the entries to a folder, or to no folder (nil), opens that group and selects the entries.
     func moveAndSelect(_ ids: [HistoryEntry.ID], to folder: String?) {
-        guard let store, !ids.isEmpty else { return }
-        let before = Set(store.folders)
-        var moved = false
-        animated {
-            do {
-                try store.move(ids: ids, to: folder)
-                moved = true
-            } catch { errorMessage = error.localizedDescription }
-            refresh()
-            expandNewFolders(since: before)
-            if let folder = store.existingFolder(folder ?? "") { expandedFolders.insert(folder) } else if folder == nil { noFolderExpanded = true }
-            listSelection.selectAll(order: visibleIDs.filter { ids.contains($0) })
-        }
-        if moved { noteRecentFolder(store.existingFolder(folder ?? "")) }  // not after a failed move
-        noteChange()
+        moveEntries(ids, to: folder, select: true)
     }
 
     /// Saves the XML of the entry to a file that the user selects.

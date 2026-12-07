@@ -89,7 +89,9 @@ final class ContextMenuTests: XCTestCase {
     func testMoveToFolderInTheSelectionMovesAll() throws {
         let model = makeModel()
         model.selectAll()
+        undo.beginUndoGrouping()
         model.contextMove(model.visibleIDs[1], to: "Target")
+        undo.endUndoGrouping()
         let moved = try HistoryStore(folder: folder).entries.filter { $0.folder == "Target" }
         XCTAssertEqual(moved.count, 4)
         XCTAssertEqual(model.listSelection.count, 4)
