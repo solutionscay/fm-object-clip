@@ -1,18 +1,20 @@
 import AppKit
 
-/// One FileMaker object on a pasteboard: its class, its data (UTF-8 XML), and the optional entry name and folder
-/// that the tool that wrote the pasteboard gave it (see `FMPasteboard.nameType` and `FMPasteboard.folderType`).
+/// One FileMaker object on a pasteboard: its class, its data (UTF-8 XML), and optional entry metadata
+/// supplied by the tool that wrote the pasteboard.
 public struct FMObject: Equatable, Sendable {
     public let cls: FMClass
     public let data: Data
     public let name: String?
     public let folder: String?
+    public let order: Int?
 
-    public init(cls: FMClass, data: Data, name: String? = nil, folder: String? = nil) {
+    public init(cls: FMClass, data: Data, name: String? = nil, folder: String? = nil, order: Int? = nil) {
         self.cls = cls
         self.data = data
         self.name = name
         self.folder = folder
+        self.order = order
     }
 }
 
@@ -25,13 +27,28 @@ public enum FMPasteboard {
     /// The pasteboard class `FOPF`: the folder of the entry (UTF-8 text). FileMaker Pro ignores it.
     public static let folderType = NSPasteboard.PasteboardType("CorePasteboardFlavorType 0x464F5046")
 
-    /// The FileMaker objects that are on the pasteboard now, with the name and the folder if the pasteboard has them.
+    /// FOPO contains the optional one-based order as UTF-8 decimal digits.
+    public static let orderType = NSPasteboard.PasteboardType("CorePasteboardFlavorType 0x464F504F")
+
+    public static func parseOrder(_ text: String) -> Int? {
+        let digits = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard digits.utf8.allSatisfy({ (48...57).contains($0) }), let number = Int(digits), number > 0 else { return nil }
+        return number
+    }
+
+    public static func readOrder(_ pasteboard: NSPasteboard = .general) -> Int? {
+        guard let data = pasteboard.data(forType: orderType), let text = String(data: data, encoding: .utf8) else { return nil }
+        return parseOrder(text)
+    }
+
+    /// The FileMaker objects that are on the pasteboard now, with their optional name, folder and order.
     public static func read(_ pasteboard: NSPasteboard = .general) -> [FMObject] {
         let name = readName(pasteboard)
         let folder = readFolder(pasteboard)
+        let order = readOrder(pasteboard)
         return FMClass.allCases.compactMap { cls in
             guard let data = pasteboard.data(forType: cls.pasteboardType), !data.isEmpty else { return nil }
-            return FMObject(cls: cls, data: data, name: name, folder: folder)
+            return FMObject(cls: cls, data: data, name: name, folder: folder, order: order)
         }
     }
 

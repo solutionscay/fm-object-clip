@@ -212,7 +212,7 @@ final class CopyOrderTests: XCTestCase {
             switch row.kind {
             case .folder(let n, _, _): inside = n == name
             case .noFolder: inside = name == ""
-            case .entry(let e, _): if inside { names.append(e.displayTitle) }
+            case .entry(let e, _): if inside { names.append(e.entry.displayTitle) }
             }
         }
         return names
@@ -253,6 +253,28 @@ final class CopyOrderTests: XCTestCase {
         let titles = entries(in: rows, folder: "Project Test")
         XCTAssertEqual(titles.count, 4)
         XCTAssertEqual(Array(titles.dropFirst()), ["03 Script", "02 Script", "01 Script"])
+    }
+
+    func testManualPlacementSurvivesRestartAndBackup() throws {
+        let three = try addThree()
+        let other = try store.add(Self.compact(4), cls: .XMSS)
+        let ids = three.map(\.id)
+        try store.place(ids: [other.id, ids[2]], relativeTo: ids[0], after: false)
+        try store.place(ids: [ids[0]], relativeTo: ids[1], after: true)
+        let expected = [other.id, ids[2], ids[1], ids[0]]
+        func order(_ store: HistoryStore) -> [String] {
+            HistoryTree.ordered(store.entries.filter { $0.folder == "Project Test" }).map(\.id)
+        }
+        XCTAssertEqual(order(try HistoryStore(folder: folder)), expected)
+        let backup = try Backup.decode(store.makeBackup().encoded())
+        let restored = try HistoryStore(folder: folder.appendingPathComponent("restored"))
+        _ = try restored.merge(backup)
+        XCTAssertEqual(order(restored), expected)
+        try store.place(ids: ids, relativeTo: ids[0], after: false)
+        XCTAssertEqual(order(store), expected)
+        try store.move(id: other.id, to: nil)
+        XCTAssertNil(store.entry(id: other.id)?.position)
+        XCTAssertEqual(store.entries.map(\.id), [other.id] + Array(ids.reversed()))
     }
 
     func testNoFolderIsNewestFirstAlsoWithNames() throws {

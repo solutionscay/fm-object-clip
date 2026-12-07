@@ -271,7 +271,9 @@ extension HistoryStore {
                         continue
                     }
                     entry.canonical = key
+                    let position = entry.position
                     entry.folder = folderName(entry.folder)
+                    entry.position = position
                     if taken.contains(Self.fileKey(entry.id)) { entry = entry.withID(freeID(near: entry.time, taken: taken)) }
                     taken.insert(Self.fileKey(entry.id))
                     let url = fileURL(for: entry)
@@ -466,6 +468,6 @@ extension HistoryEntry {
     /// The same entry with another id.
     func withID(_ id: String) -> HistoryEntry {
         HistoryEntry(id: id, cls: cls, time: time, title: title, titleVersion: titleVersion, sha256: sha256,
-                     source: source, name: name, folder: folder, canonical: canonical)
+                     source: source, name: name, folder: folder, position: position, canonical: canonical, archived: archived)
     }
 }

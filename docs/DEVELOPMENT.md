@@ -93,6 +93,27 @@ The command-line tool has its own reference: [Command-Line Tool](https://github.
 
 To test or to make screenshots without your real history, start the app with `-HistoryFolder PATH`, for example `open -n build/FMObjectClip.app --args -HistoryFolder ~/Desktop/demo-history`. The app then uses that folder in place of the real history: it reads and writes the entries, the folders and the settings there, and the safety backups of a restore go to the `backups` folder next to it. A note under the list shows the path of the folder (`~` for your home folder), and **About fm-object-clip** shows the full path. A leading `~` is your home folder. With no argument, or an empty one, the app uses the real history. The CLI uses `--history DIR` for the same purpose.
 
+## Entry order
+
+Every clip shows its current one-based place in its folder or in Uncategorized. The app numbers the full active folder before applying search or type filters. A clip shown as 2 keeps that number when a search hides clip 1. The archive view numbers its folders independently. Capture, deletion, archive, moves and drag operations can change which clip occupies a number. Use the entry ID when a reference must survive edits.
+
+```sh
+fm-object-clip-cli list --folder Invoicing
+fm-object-clip-cli show --folder Invoicing 2
+fm-object-clip-cli restore --folder Invoicing 2
+fm-object-clip-cli xml --no-folder 3
+```
+
+CLI `list` follows the active app view by default. Pass `--archived` to list or address archived clips. Text listings append the folder number as the last tab-separated field. In JSON, `number` is the current place. Folder, class, search and limit filters preserve these numbers. With no folder selector, `show`, `xml` and `restore` take the entry ID as before.
+
+An agent can supply a sort hint with `add --order 10` or the `FOPO` clipboard class (pasteboard type `CorePasteboardFlavorType 0x464F504F`). Declare it alongside the FileMaker XML and optional `FOPN` name and `FOPF` folder. Encode a positive integer using UTF-8 ASCII digits. Leading zeros and surrounding whitespace are accepted. Capture ignores invalid or overflowing values. The CLI rejects them.
+
+A duplicate capture can update just the hint. Omitting it keeps the current hint in the same folder. Clips with hints sort first, lowest hint first. Ties and clips without hints in a mixed folder sort newest first. With no hints, named folders keep their existing natural-name or newest-first order. Uncategorized defaults to newest first. Dropping above or below a clip updates sort keys in the destination group. Moving to another folder by its header clears the old sort key.
+
+The index and backups store the optional zero-based sort key `position`. Entry JSON exposes the corresponding one-based hint as `order`. The displayed `number` is calculated from the current folder contents. Copy Name returns the full name. Copy Entry and CLI restore use the captured XML bytes.
+
+The wiki’s [Clipboard Format](https://github.com/solutionscay/fm-object-clip/wiki/Clipboard-Format) page needs the `FOPO` class and encoding above.
+
 ## Clipboard capture
 
 The app checks the clipboard (`NSPasteboard.changeCount`) every 0.4 seconds, because macOS does not send an event when the clipboard changes. After a change, the app waits until two checks in a row read the same contents, or until 1.2 seconds have gone by. Then it captures the contents one time. So a copy is in the history 0.4 to 0.8 seconds after Cmd+C, when its contents do not change. If the clipboard changes again before the capture, the app drops the first contents and waits for the new ones. Contents with no FileMaker class (for example plain text) do not wait: at the first check, the app forgets the entry that **Copy Entry** or `restore` put on the clipboard. So the next FileMaker copy of that entry moves it to the top. Any program that puts one of the FileMaker classes (`XMSS`, `XMTB`, `XMFD` or `XML2`) on the clipboard is captured the same way as FileMaker Pro.

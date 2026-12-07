@@ -6,6 +6,7 @@ struct ContentView: View {
     @EnvironmentObject var updater: AppUpdater
     @Environment(\.openWindow) private var openWindow
     @Environment(\.undoManager) private var undoManager
+    @State private var dropFeedback = ListDropFeedback()
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -58,15 +59,20 @@ struct ContentView: View {
     private var history: some View {
         HStack(spacing: 0) {
             list
+                .environmentObject(dropFeedback)
+                .modifier(DragSessionCleanup(feedback: dropFeedback))
+                .onDisappear { dropFeedback.clear() }
                 .overlay(alignment: .bottom) {
                     // A short note about the last action, for example "Moved to Uncategorized" after an unarchive.
-                    if let notice = model.notice {
-                        NoticeView(text: notice)
-                            .padding(.bottom, 14)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    ZStack {
+                        if let notice = model.notice {
+                            NoticeView(text: notice)
+                                .padding(.bottom, 14)
+                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
                     }
+                    .animation(.easeOut(duration: 0.2), value: model.notice)
                 }
-                .animation(.easeOut(duration: 0.2), value: model.notice)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if model.showArchived { ArchiveBanner() }
                 }
@@ -129,33 +135,39 @@ struct ContentView: View {
     /// Custom rows instead of List, so that the selection is a soft tint and not the accent fill.
     /// Click selects, double-click copies. The key monitor gives Up, Down, Return and Delete.
     private var list: some View {
-        ScrollViewReader { proxy in
+        let rows = model.rows
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(model.rows) { row in
+                    ForEach(rows) { row in
                         switch row.kind {
                         case .folder(let name, let count, let expanded):
                             GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
-                                     first: row.id == model.rows.first?.id)
+                                     first: row.id == rows.first?.id)
                                 .transition(rowTransition)
                         case .noFolder(let count, let expanded):
                             GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
-                                     first: row.id == model.rows.first?.id)
+                                     first: row.id == rows.first?.id)
                                 .transition(rowTransition)
-                        case .entry(let entry, let indented):
-                            entryRow(entry, indented: indented)
+                        case .entry(let clip, let indented):
+                            entryRow(clip.entry, number: clip.number, indented: indented)
                                 .transition(rowTransition)
                         }
                     }
                 }
+                // A filter changes the visible rows immediately, even in an animated picker transaction.
+                .animation(nil, value: model.filter)
+                .animation(nil, value: model.search)
+                .animation(nil, value: model.showArchived)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
             }
+            .onChange(of: rows) { _ in dropFeedback.clear() }
             .onChange(of: model.listSelection.focus) { id in
-                if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
+                if let id { proxy.scrollTo(id) }
             }
             .overlay {
-                if model.rows.isEmpty {
+                if rows.isEmpty {
                     Text(model.showArchived
                          ? (model.isFiltering ? "No archived entries match." : "No archived folders or entries.\nTo archive, right-click a folder or an entry.")
                          : model.entries.isEmpty && model.folders.isEmpty
@@ -175,8 +187,8 @@ struct ContentView: View {
         reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity)
     }
 
-    private func entryRow(_ entry: HistoryEntry, indented: Bool) -> some View {
-        EntryRow(entry: entry, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
+    private func entryRow(_ entry: HistoryEntry, number: Int, indented: Bool) -> some View {
+        EntryRow(entry: entry, number: number, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
             .id(entry.id)
             // A drag of a selected row takes all the selected entries (one id on each line).
             .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
@@ -231,7 +243,9 @@ struct ContentView: View {
         installMouseMonitor()
         guard keyMonitor == nil else { return }
         let model = model
+        let feedback = dropFeedback
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { feedback.clear() }
             // The delete question: Escape always cancels. For a folder, Return is on Cancel (the default button),
             // so Cancel has no Escape key of its own.
             if event.keyCode == 53, model.deleteRequest != nil {
@@ -272,10 +286,10 @@ struct ContentView: View {
                 model.deleteSelected()
             case 123:
                 guard text == nil else { return event }  // in the search field, the arrows move the cursor
-                withAnimation(.easeOut(duration: 0.15)) { model.collapseCurrentGroup() }
+                model.collapseCurrentGroup()
             case 124:
                 guard text == nil else { return event }
-                withAnimation(.easeOut(duration: 0.15)) { model.expandCurrentGroup() }
+                model.expandCurrentGroup()
             default: return event
             }
             return nil
@@ -354,19 +368,27 @@ struct ContentView: View {
 /// One compact entry row: a small type badge, the name, and a short time on the right.
 /// An entry under a group row has an indent and a thin vertical guide line, so you can see the group it is in.
 struct EntryRow: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var feedback: ListDropFeedback
     let entry: HistoryEntry
+    let number: Int
     let selected: Bool
     var indented = true
     /// True for about one second after a copy of this entry: the row shows "Copied" in place of the time.
     var copied = false
     @State private var hover = false
 
+    static let height: CGFloat = 26
     static let guideX: CGFloat = 17
     static let indent: CGFloat = 30
 
     var body: some View {
         HStack(spacing: 8) {
             TypeBadge(cls: entry.cls, compact: true)
+            Text(verbatim: String(number))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Clip \(number)")
             Text(entry.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -387,7 +409,7 @@ struct EntryRow: View {
             }
         }
         .padding(.horizontal, 8)
-        .frame(height: 26)
+        .frame(height: Self.height)
         .background(RowBackground(selected: selected, hover: hover, cornerRadius: 7))
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .padding(.leading, indented ? Self.indent : 0)
@@ -400,7 +422,16 @@ struct EntryRow: View {
                     .padding(.leading, Self.guideX)
             }
         }
+        .onDrop(of: [.plainText, .text], delegate: ListRowDropDelegate(
+            model: model, feedback: feedback, row: .clip(entry.id), middle: (Self.height + 2) / 2))
+        .overlay {
+            InsertionLine(edge: feedback.target?.row == .clip(entry.id) ? feedback.target?.edge : nil)
+                .padding(.leading, (indented ? Self.indent : 0) + 8)
+                .padding(.trailing, 8)
+                .allowsHitTesting(false)
+        }
         .onHover { hover = $0 }
+        .onDisappear { feedback.exit(.clip(entry.id)) }
         .help("\(entry.cls.label) · \(entry.displayTitle)\n\(ContentView.displayTime(entry.time))")
         .animation(.easeOut(duration: 0.12), value: selected)
         .animation(.easeOut(duration: 0.15), value: copied)
@@ -422,9 +453,7 @@ struct GroupRow: View {
     /// The first row of the list has less space above it.
     let first: Bool
     @State private var hover = false
-    @State private var targeted = false
-    @State private var dropActive = false
-    @State private var line: VerticalEdge?
+    @EnvironmentObject var feedback: ListDropFeedback
 
     private var archived: Bool { folder.map(model.isFolderArchived) ?? false }
 
@@ -460,27 +489,33 @@ struct GroupRow: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 28)
-        .background(RowBackground(selected: (folder != nil ? model.selectedFolder == folder : model.selectedNoFolder) || targeted,
+        .background(RowBackground(selected: folder != nil ? model.selectedFolder == folder : model.selectedNoFolder,
                                   hover: hover, cornerRadius: 7))
-        .overlay(InsertionLine(edge: line))
+        .overlay {
+            if let target = feedback.target, target.row == .header(folder) {
+                if let edge = target.edge {
+                    InsertionLine(edge: edge)
+                        .padding(.leading, 26)
+                        .padding(.trailing, 8)
+                } else {
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .modifier(FolderDragSource(folder: folder))
         .padding(.top, first ? 0 : 10)
         .padding(.bottom, 2)
-        .onHover {
-            hover = $0
-            // A safety net: no drag is over the row when the pointer moves over it again or leaves it.
-            targeted = false
-            line = nil
-        }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
         .onTapGesture {
             model.selection = nil
             if let folder { model.selectedFolder = folder } else { model.selectedFolder = nil; model.selectedNoFolder = true }
             model.focusList()
             guard !filtering else { return }
-            withAnimation(.easeOut(duration: 0.15)) {
-                if let folder { model.toggleFolder(folder) } else { model.noFolderExpanded.toggle() }
-            }
+            if let folder { model.toggleFolder(folder) } else { model.noFolderExpanded.toggle() }
         }
         .contextMenu {
             if let folder {
@@ -494,9 +529,9 @@ struct GroupRow: View {
             }
             Button("New Folder…") { model.startNewFolder() }
         }
-        .onDrop(of: [.fmFolder, .plainText, .text], delegate: GroupDropDelegate(
-            model: model, folder: folder, top: first ? 0 : 10, height: 28, active: $dropActive,
-            targeted: $targeted, line: $line))
+        .onDrop(of: [.fmFolder, .plainText, .text], delegate: ListRowDropDelegate(
+            model: model, feedback: feedback, row: .header(folder), middle: (first ? 0 : 10) + 14))
+        .onDisappear { feedback.exit(.header(folder)) }
         .help(expanded ? "Click to collapse" : "Click to expand")
     }
 }

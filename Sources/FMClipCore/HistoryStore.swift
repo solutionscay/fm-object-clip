@@ -16,7 +16,16 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     public let source: String
     public var name: String?
     /// The folder of the entry, or nil for no folder. Folders are flat.
-    public var folder: String?
+    public var folder: String? {
+        didSet { if folder != oldValue { position = nil } }
+    }
+    /// Position within a manually arranged group. New arrivals follow its arranged entries.
+    public var position: Int? = nil
+    /// The one-based sort hint accepted by FOPO and CLI add.
+    public var sortHint: Int? {
+        guard let position, position >= 0, position < Int.max else { return nil }
+        return position + 1
+    }
     /// The canonical key of the XML (see Canonical). The duplicate check uses it. Nil for an entry from an earlier
     /// version: the store makes it when it needs it.
     public var canonical: String?
@@ -31,7 +40,7 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     public var isArchivedEntry: Bool { archived == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, cls = "class", time, title, titleVersion, sha256, source, name, folder, canonical, archived
+        case id, cls = "class", time, title, titleVersion, sha256, source, name, folder, canonical, archived, position
     }
 }
 
@@ -213,15 +222,16 @@ public final class HistoryStore {
     /// `isUncategorizedLabel`).
     @discardableResult
     public func add(_ data: Data, cls: FMClass, name: String? = nil, folder: String? = nil,
-                    source: String = "clipboard", now: Date = Date()) throws -> HistoryEntry {
+                    order: Int? = nil, source: String = "clipboard", now: Date = Date()) throws -> HistoryEntry {
         try withLock {
             let time = Self.isoTime(now)
             let hash = Self.sha256(data)
             let key = Canonical.key(for: data)
+            let position = order.flatMap { $0 > 0 ? $0 - 1 : nil }
             let name = Self.cleanName(name)
             var folderName = Self.cleanName(folder)
             if source == "clipboard", let f = folderName, isUncategorizedLabel(f) { folderName = nil }
-            if source == "clipboard", name == nil, folderName == nil, let restore = lastRestore(),
+            if source == "clipboard", name == nil, folderName == nil, position == nil, let restore = lastRestore(),
                restore.matches(cls: cls, sha256: hash, canonical: key),
                let i = duplicateIndex(cls: cls, sha256: hash, canonical: key) {
                 // The clipboard still holds an entry that the app or the CLI put there (Copy Entry, restore).
@@ -235,6 +245,7 @@ public final class HistoryStore {
                 entry.time = time
                 if let name { entry.name = name }
                 if let folder { entry.folder = folder }
+                if let position { entry.position = position }
                 // A new capture always shows in the main list: the entry and its folder are not archived now.
                 entry.archived = nil
                 try unarchiveFolderUnlocked(entry.folder)
@@ -246,7 +257,7 @@ public final class HistoryStore {
             try unarchiveFolderUnlocked(folder)
             let entry = HistoryEntry(id: Self.makeID(now), cls: cls, time: time,
                                      title: Titles.title(for: cls, data: data, time: time), titleVersion: Titles.version,
-                                     sha256: hash, source: source, name: name, folder: folder, canonical: key)
+                                     sha256: hash, source: source, name: name, folder: folder, position: position, canonical: key)
             try data.write(to: fileURL(for: entry), options: .atomic)
             entries.insert(entry, at: 0)
             trimToLimit()
@@ -386,6 +397,35 @@ public final class HistoryStore {
         }
     }
 
+    /// Places the dragged entries together at a row in its current folder. Resolve the anchor
+    /// and assign positions under the same lock so other writers cannot invalidate an index.
+    public func place(ids: [String], relativeTo anchorID: String, after: Bool) throws {
+        try withLock {
+            guard !ids.contains(anchorID), let anchor = entry(id: anchorID) else { return }
+            let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+            var dragged = Set<String>()
+            let moving = ids.filter { byID[$0] != nil && dragged.insert($0).inserted }
+            guard !moving.isEmpty else { return }
+            let archived = Set(archivedFolders)
+            let archiveView = HistoryTree.isArchived(anchor, archivedFolders: archived)
+            let group = entries.filter {
+                $0.folder == anchor.folder && HistoryTree.isArchived($0, archivedFolders: archived) == archiveView
+            }
+            var order = HistoryTree.ordered(group, sortByName: anchor.folder != nil)
+                .map(\.id).filter { !dragged.contains($0) }
+            guard let target = order.firstIndex(of: anchorID) else { return }
+            order.insert(contentsOf: moving, at: target + (after ? 1 : 0))
+            let positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
+            for i in entries.indices {
+                guard let position = positions[entries[i].id] else { continue }
+                entries[i].folder = anchor.folder
+                entries[i].position = position
+            }
+            trimToLimit(keep: dragged)
+            try saveIndex()
+        }
+    }
+
     /// Deletes an entry and its XML file. Returns the deleted entry, or nil if the id does not exist.
     @discardableResult
     public func delete(id: String) throws -> HistoryEntry? {
@@ -449,7 +489,11 @@ public final class HistoryStore {
             guard let clean = Self.cleanName(new) else { throw FolderError.emptyName }
             if let other = existingFolder(clean), other != current { throw FolderError.exists(other) }
             folders[folders.firstIndex(of: current)!] = clean
-            for i in entries.indices where entries[i].folder == current { entries[i].folder = clean }
+            for i in entries.indices where entries[i].folder == current {
+                let position = entries[i].position
+                entries[i].folder = clean
+                entries[i].position = position
+            }
             if let a = archivedFolders.firstIndex(of: current) {
                 archivedFolders[a] = clean
                 try saveArchivedFolders()

@@ -1,5 +1,11 @@
 import Foundation
 
+/// A clip and its current one-based place in the full folder for this archive view.
+public struct NumberedEntry: Equatable, Sendable {
+    public let entry: HistoryEntry
+    public let number: Int
+}
+
 /// One row of the history list: a folder row (with a disclosure triangle) or an entry row.
 public struct TreeRow: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
@@ -9,7 +15,7 @@ public struct TreeRow: Identifiable, Equatable, Sendable {
         /// The group "No Folder" for the entries that are in no folder. It comes after the folders.
         case noFolder(count: Int, expanded: Bool)
         /// An entry. `indented` is true for an entry under a group row (a folder or "No Folder").
-        case entry(HistoryEntry, indented: Bool)
+        case entry(NumberedEntry, indented: Bool)
     }
 
     public let kind: Kind
@@ -18,12 +24,12 @@ public struct TreeRow: Identifiable, Equatable, Sendable {
         switch kind {
         case .folder(let name, _, _): return "folder:" + name
         case .noFolder: return "no-folder"
-        case .entry(let e, _): return e.id
+        case .entry(let e, _): return e.entry.id
         }
     }
 
     public var entry: HistoryEntry? {
-        if case .entry(let e, _) = kind { return e }
+        if case .entry(let e, _) = kind { return e.entry }
         return nil
     }
 }
@@ -34,14 +40,24 @@ public enum HistoryTree {
     /// The order of the entries in a folder. When each entry has a name, the order is by name, in the natural order
     /// of the Finder ("2" before "10"), so that a numbered set ("01 …" to "17 …") stays in order. Else the order is
     /// newest first. Entries with the same name stay newest first.
-    public static func ordered(_ inFolder: [HistoryEntry]) -> [HistoryEntry] {
-        guard !inFolder.isEmpty, inFolder.allSatisfy({ $0.name != nil }) else { return inFolder }
+    public static func ordered(_ inFolder: [HistoryEntry], sortByName: Bool = true) -> [HistoryEntry] {
+        if inFolder.contains(where: { $0.position != nil }) {
+            return inFolder.sorted { ($0.position ?? .max) < ($1.position ?? .max) }
+        }
+        guard sortByName, !inFolder.isEmpty, inFolder.allSatisfy({ $0.name != nil }) else { return inFolder }
         return inFolder.enumerated().sorted { a, b in
             let order = a.element.name!.localizedStandardCompare(b.element.name!)
             return order == .orderedSame ? a.offset < b.offset : order == .orderedAscending
         }.map(\.element)
     }
 
+
+    /// Assign numbers after sorting the full group and before applying any display filters.
+    public static func numbered(_ entries: [HistoryEntry], sortByName: Bool) -> [NumberedEntry] {
+        ordered(entries, sortByName: sortByName).enumerated().map {
+            NumberedEntry(entry: $0.element, number: $0.offset + 1)
+        }
+    }
 
     /// True when the entry is archived, or its folder is archived.
     public static func isArchived(_ entry: HistoryEntry, archivedFolders: Set<String>) -> Bool {
@@ -69,8 +85,8 @@ public enum HistoryTree {
         let order = showArchived ? folders.filter { archivedFolders.contains($0) } + folders.filter { !archivedFolders.contains($0) }
                                  : folders.filter { !archivedFolders.contains($0) }
         for folder in order {
-            let inFolder = ordered(inView.filter { $0.folder == folder })
-            let shown = active ? inFolder.filter(matches) : inFolder
+            let inFolder = numbered(inView.filter { $0.folder == folder }, sortByName: true)
+            let shown = active ? inFolder.filter { matches($0.entry) } : inFolder
             if active && shown.isEmpty { continue }
             // In the archive view, a folder that is not archived shows only when it has archived entries.
             if showArchived && !archivedFolders.contains(folder) && inFolder.isEmpty { continue }
@@ -79,9 +95,9 @@ public enum HistoryTree {
             if open { rows += shown.map { TreeRow(kind: .entry($0, indented: true)) } }
         }
         let known = Set(folders)
-        let loose = inView.filter { $0.folder == nil || !known.contains($0.folder!) }
-        let shownLoose = active ? loose.filter(matches) : loose
-        if !shownLoose.isEmpty {
+        let loose = numbered(inView.filter { $0.folder == nil || !known.contains($0.folder!) }, sortByName: false)
+        let shownLoose = active ? loose.filter { matches($0.entry) } : loose
+        if !shownLoose.isEmpty || (!active && !showArchived && !inView.isEmpty) {
             let open = active || noFolderExpanded
             rows.append(TreeRow(kind: .noFolder(count: shownLoose.count, expanded: open)))
             if open { rows += shownLoose.map { TreeRow(kind: .entry($0, indented: true)) } }
