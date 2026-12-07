@@ -323,19 +323,20 @@ public final class HistoryStore {
     /// The entries with an id in `keep` stay (for example the entries that an unarchive just put back).
     @discardableResult
     func trimToLimit(keep: Set<String> = []) -> [HistoryEntry] {
-        var excess = uncategorizedCount - limit
-        guard excess > 0 else { return [] }
-        var gone: [HistoryEntry] = []
-        var i = entries.count - 1
-        while excess > 0, i >= 0 {
-            if entries[i].folder == nil && !entries[i].isArchivedEntry && !keep.contains(entries[i].id) {
-                gone.append(entries.remove(at: i))
-                excess -= 1
-            }
-            i -= 1
-        }
+        let indices = trimIndices(keep: keep)
+        let gone = indices.map { entries.remove(at: $0) }
         for old in gone { try? FileManager.default.removeItem(at: fileURL(for: old)) }
         return gone
+    }
+
+    /// Descending index order, so removal leaves the remaining indices valid.
+    private func trimIndices(keep: Set<String>) -> [Int] {
+        let excess = uncategorizedCount - limit
+        guard excess > 0 else { return [] }
+        return Array(entries.indices.reversed().lazy.filter { i in
+            let entry = self.entries[i]
+            return entry.folder == nil && !entry.isArchivedEntry && !keep.contains(entry.id)
+        }.prefix(excess))
     }
 
     /// True if a folder name from the clipboard means the uncategorized group: the name is the label of the group
@@ -382,30 +383,115 @@ public final class HistoryStore {
     /// Moves many entries to a folder, or to no folder (nil), in one change. Returns the moved entries.
     @discardableResult
     public func move(ids: [String], to folder: String?) throws -> [HistoryEntry] {
-        try withLock {
-            let target = try Self.cleanName(folder).map(makeFolderUnlocked)
-            let wanted = Set(ids)
-            var moved: [HistoryEntry] = []
-            for i in entries.indices where wanted.contains(entries[i].id) {
-                entries[i].folder = target
-                moved.append(entries[i])
-            }
-            guard !moved.isEmpty else { return [] }
-            trimToLimit(keep: Set(moved.map(\.id)))  // a move to no folder never deletes the moved entries
+        try withLock { try moveUnlocked(ids: ids, to: folder, captureUndo: false).moved }
+    }
+
+    /// Capture only placement metadata for surviving entries. Keep XML only for trim victims.
+    public struct PlacementUndo {
+        fileprivate var previous: [String: Placement] = [:]
+        fileprivate var trimmed: [(entry: HistoryEntry, data: Data, index: Int)] = []
+        fileprivate var generation: String?
+        public var isEmpty: Bool { previous.isEmpty && trimmed.isEmpty }
+    }
+
+    fileprivate struct Placement: Equatable {
+        let folder: String?
+        let position: Int?
+
+        init(_ entry: HistoryEntry) {
+            folder = entry.folder
+            position = entry.position
+        }
+    }
+
+    public func moveWithUndo(ids: [String], to folder: String?) throws -> PlacementUndo {
+        try withLock { try moveUnlocked(ids: ids, to: folder, captureUndo: true).undo }
+    }
+
+    private func moveUnlocked(ids: [String], to folder: String?, captureUndo: Bool) throws
+        -> (moved: [HistoryEntry], undo: PlacementUndo) {
+        let target = try Self.cleanName(folder).map(makeFolderUnlocked)
+        let wanted = Set(ids)
+        var undo = PlacementUndo()
+        var moved: [HistoryEntry] = []
+        for i in entries.indices where wanted.contains(entries[i].id) {
+            if captureUndo, entries[i].folder != target { undo.previous[entries[i].id] = Placement(entries[i]) }
+            entries[i].folder = target
+            moved.append(entries[i])
+        }
+        guard !moved.isEmpty else { return ([], undo) }
+        if captureUndo {
+            try savePlacement(&undo, keep: wanted)
+        } else {
+            trimToLimit(keep: wanted)
             try saveIndex()
-            return moved
+        }
+        return (moved, undo)
+    }
+
+    /// Save the new index before unlinking any payload. Capture under the same lock as the edit.
+    private func savePlacement(_ undo: inout PlacementUndo, keep: Set<String>) throws {
+        undo.generation = generation
+        do {
+            let indices = trimIndices(keep: keep)
+            for i in indices {
+                let entry = entries[i]
+                undo.trimmed.append((entry, try data(for: entry), i))
+            }
+            for i in indices { entries.remove(at: i) }
+            try saveIndex()
+        } catch {
+            try? reload()
+            throw error
+        }
+        for item in undo.trimmed { try? FileManager.default.removeItem(at: fileURL(for: item.entry)) }
+    }
+
+    /// Apply Undo or Redo to the current history and capture its inverse. A later rename,
+    /// recapture, archive, or deletion by another writer is not rolled back.
+    public func restorePlacement(_ undo: PlacementUndo, keeping ids: Set<String>) throws -> PlacementUndo {
+        try withLock {
+            var inverse = PlacementUndo()
+            guard undo.generation == generation else { return inverse }
+            var written: [URL] = []
+            do {
+                for item in undo.trimmed.reversed() where entry(id: item.entry.id) == nil {
+                    let url = fileURL(for: item.entry)
+                    try item.data.write(to: url, options: [.atomic])
+                    written.append(url)
+                    // At equal timestamps keep the old index when possible.
+                    let first = entries.firstIndex { $0.time <= item.entry.time } ?? entries.count
+                    let end = entries.firstIndex { $0.time < item.entry.time } ?? entries.count
+                    entries.insert(item.entry, at: min(max(first, item.index), end))
+                }
+                for i in entries.indices {
+                    let entry = entries[i]
+                    guard let state = undo.previous[entry.id], Placement(entry) != state else { continue }
+                    inverse.previous[entry.id] = Placement(entry)
+                    entries[i].folder = try state.folder.map(makeFolderUnlocked)
+                    entries[i].position = state.position
+                }
+                try savePlacement(&inverse, keep: ids)
+            } catch {
+                for url in written { try? FileManager.default.removeItem(at: url) }
+                try? reload()
+                throw error
+            }
+            return inverse
         }
     }
 
     /// Places the dragged entries together at a row in its current folder. Resolve the anchor
     /// and assign positions under the same lock so other writers cannot invalidate an index.
-    public func place(ids: [String], relativeTo anchorID: String, after: Bool) throws {
+    @discardableResult
+    public func place(ids: [String], relativeTo anchorID: String, after: Bool) throws -> PlacementUndo {
         try withLock {
-            guard !ids.contains(anchorID), let anchor = entry(id: anchorID) else { return }
+            var undo = PlacementUndo()
+            guard !ids.contains(anchorID), let anchor = entry(id: anchorID) else { return undo }
             let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
             var dragged = Set<String>()
             let moving = ids.filter { byID[$0] != nil && dragged.insert($0).inserted }
-            guard !moving.isEmpty else { return }
+            guard !moving.isEmpty else { return undo }
             let archived = Set(archivedFolders)
             let archiveView = HistoryTree.isArchived(anchor, archivedFolders: archived)
             let group = entries.filter {
@@ -413,16 +499,18 @@ public final class HistoryStore {
             }
             var order = HistoryTree.ordered(group, sortByName: anchor.folder != nil)
                 .map(\.id).filter { !dragged.contains($0) }
-            guard let target = order.firstIndex(of: anchorID) else { return }
+            guard let target = order.firstIndex(of: anchorID) else { return undo }
             order.insert(contentsOf: moving, at: target + (after ? 1 : 0))
             let positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
             for i in entries.indices {
                 guard let position = positions[entries[i].id] else { continue }
+                guard entries[i].folder != anchor.folder || entries[i].position != position else { continue }
+                undo.previous[entries[i].id] = Placement(entries[i])
                 entries[i].folder = anchor.folder
                 entries[i].position = position
             }
-            trimToLimit(keep: dragged)
-            try saveIndex()
+            try savePlacement(&undo, keep: dragged)
+            return undo
         }
     }
 
