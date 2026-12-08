@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import FMClipCore
+@testable import FMObjectClip
 
 final class NameTests: XCTestCase {
     var folder: URL!
@@ -38,6 +39,24 @@ final class NameTests: XCTestCase {
         XCTAssertNil(e.name)
         XCTAssertEqual(e.displayTitle, "4 layout objects")
         XCTAssertNil(try indexItems()[0]["name"])
+    }
+
+    func testToolbarSearchMatchesOnlyTheDisplayedTitle() throws {
+        let store = try HistoryStore(folder: folder)
+        let clip = try store.add(Samples.data(for: .XMSS), cls: .XMSS)
+        let model = AppModel(store: store, watch: false)
+        model.search = "purpose"
+        XCTAssertEqual(model.visibleIDs, [clip.id])
+
+        try store.rename(id: clip.id, to: "Email audit")
+        model.refresh()
+        XCTAssertTrue(model.visibleIDs.isEmpty)
+        model.search = "Contacts::Email"
+        XCTAssertTrue(model.visibleIDs.isEmpty)
+        model.search = "  AUD  "
+        XCTAssertEqual(model.visibleIDs, [clip.id])
+        model.filter = .XMFD
+        XCTAssertTrue(model.visibleIDs.isEmpty)
     }
 
     func testSameXMLWithNewNameUpdatesTheName() throws {
