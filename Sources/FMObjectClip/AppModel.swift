@@ -298,12 +298,11 @@ final class AppModel: ObservableObject {
         filter != nil || !search.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    /// True if the entry matches the class filter and the search text (name, title or XML).
+    /// Search the title shown in the list after applying the class filter.
     func matches(_ e: HistoryEntry) -> Bool {
         let query = search.trimmingCharacters(in: .whitespaces)
         return (filter == nil || e.cls == filter)
-            && (query.isEmpty || e.displayTitle.localizedCaseInsensitiveContains(query)
-                || e.title.localizedCaseInsensitiveContains(query) || text(for: e).localizedCaseInsensitiveContains(query))
+            && (query.isEmpty || e.displayTitle.localizedCaseInsensitiveContains(query))
     }
 
     /// The rows of the list: folders with their entries, then the entries in no folder.
