@@ -298,11 +298,10 @@ final class AppModel: ObservableObject {
         filter != nil || !search.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    /// Search the title shown in the list after applying the class filter.
+    /// True if the entry matches the class filter and the search text. The search looks in the shown title only
+    /// (`HistoryEntry.matchesName`), the same as `fm-object-clip-cli find-name`.
     func matches(_ e: HistoryEntry) -> Bool {
-        let query = search.trimmingCharacters(in: .whitespaces)
-        return (filter == nil || e.cls == filter)
-            && (query.isEmpty || e.displayTitle.localizedCaseInsensitiveContains(query))
+        (filter == nil || e.cls == filter) && e.matchesName(search)
     }
 
     /// The rows of the list: folders with their entries, then the entries in no folder.
