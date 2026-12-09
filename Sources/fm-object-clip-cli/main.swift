@@ -12,7 +12,14 @@ Usage: fm-object-clip-cli [--history DIR] [--json] COMMAND [ARGS]
 Read commands:
   list [--folder NAME | --no-folder] [--active | --archived] [--class C] [--search TEXT] [--limit N]
                               active entries in app order by default; --archived selects the archive
-                              last text column and JSON number: place in the full folder
+                              last text column and JSON number: place in the full folder;
+                              --search TEXT is the same as find-text
+  find-name TEXT [--folder NAME | --no-folder] [--active | --archived] [--class C] [--limit N]
+                              the entries whose shown name contains TEXT (the name, or the automatic
+                              title if there is none; any case), as the search in the app; output as list
+  find-text TEXT [--folder NAME | --no-folder] [--active | --archived] [--class C] [--limit N]
+                              the entries that contain TEXT in the name, the automatic title or the XML
+                              (any case); output as list
   show CLIP                   the data of one entry
   xml CLIP                    the stored XML bytes of the entry, to stdout
   folders                     the folders, the number of entries in each, and "archived" for an
@@ -263,8 +270,21 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
     if p[0] != "add", args.values["--order"] != nil { throw fail(.usage, "--order is only valid with add") }
     if args.flags.contains("--archived") && args.flags.contains("--active") { throw fail(.usage, "give --active or --archived, not both") }
     switch p[0] {
-    case "list":
-        try need(args, 1, "list [--folder NAME | --no-folder] [--active | --archived] [--class C] [--search TEXT] [--limit N]")
+    case "list", "find-name", "find-text":
+        let filters = "[--folder NAME | --no-folder] [--active | --archived] [--class C]"
+        let search: String?
+        let searchIn: HistoryStore.SearchScope
+        switch p[0] {
+        case "list":
+            try need(args, 1, "list \(filters) [--search TEXT] [--limit N]")
+            search = args.values["--search"]
+            searchIn = .fullText
+        default:
+            try need(args, 2, "\(p[0]) TEXT \(filters) [--limit N]")
+            if args.values["--search"] != nil { throw fail(.usage, "\(p[0]) takes the text as its argument, not --search") }
+            search = p[1]
+            searchIn = p[0] == "find-name" ? .name : .fullText
+        }
         let archived = args.flags.contains("--archived")
         var limit: Int?
         if let raw = args.values["--limit"] {
@@ -274,7 +294,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         let store = try openStore(args)
         let scope = try folderScope(args, store: store)
         let matches = store.query(scope: scope, archive: archived ? .archived : .active,
-                                  cls: try parseClass(args.values["--class"]), search: args.values["--search"])
+                                  cls: try parseClass(args.values["--class"]), search: search, searchIn: searchIn)
         let ids = Set(matches.map(\.id))
         let result = numberedEntries(store, archived: archived).filter { ids.contains($0.entry.id) }.prefix(limit ?? Int.max)
         if args.json {

@@ -36,6 +36,14 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     /// The title to show: the name if the entry has one, else the automatic title.
     public var displayTitle: String { name ?? title }
 
+    /// The name search of the app's toolbar and of `fm-object-clip-cli find-name`: true if the shown title
+    /// (`displayTitle`) contains the text, in any case. Spaces at the start and at the end of the text do not count.
+    /// An empty text matches every entry.
+    public func matchesName(_ search: String) -> Bool {
+        let text = search.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty || displayTitle.localizedCaseInsensitiveContains(text)
+    }
+
     /// True when the entry itself is archived (not only its folder).
     public var isArchivedEntry: Bool { archived == true }
 
@@ -789,10 +797,19 @@ public final class HistoryStore {
         case archived
     }
 
-    /// The entries that match the folder, the archive state, the class and the search text (name, automatic title
-    /// or XML, any case).
+    /// What a search text looks in.
+    public enum SearchScope: Equatable {
+        /// The shown title only, as the app's toolbar search (`HistoryEntry.matchesName`).
+        case name
+        /// The name, the automatic title and the XML.
+        case fullText
+    }
+
+    /// The entries that match the folder, the archive state, the class and the search text, in any case. With
+    /// `searchIn: .fullText` (the default) the text can be in the name, the automatic title or the XML. With `.name`
+    /// it must be in the shown title, as in the app.
     public func query(scope: FolderScope = .any, archive: ArchiveScope = .all, cls: FMClass? = nil, search: String? = nil,
-                      limit: Int? = nil) -> [HistoryEntry] {
+                      searchIn: SearchScope = .fullText, limit: Int? = nil) -> [HistoryEntry] {
         let text = (search ?? "").trimmingCharacters(in: .whitespaces)
         let archivedSet = Set(archivedFolders)
         var result = entries.filter { e in
@@ -808,6 +825,7 @@ public final class HistoryStore {
             }
             if let cls, e.cls != cls { return false }
             if text.isEmpty { return true }
+            if searchIn == .name { return e.matchesName(text) }
             if e.displayTitle.localizedCaseInsensitiveContains(text) || e.title.localizedCaseInsensitiveContains(text) {
                 return true
             }
