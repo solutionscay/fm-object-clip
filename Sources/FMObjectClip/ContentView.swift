@@ -13,26 +13,16 @@ struct ContentView: View {
 
     /// The default and minimum width of the list. Drag the divider to make the list wider (see ListResizeHandle).
     /// The settings page uses this default width for its sidebar.
-    static let listWidth: CGFloat = 340
-    /// The maximum width of the list.
-    static let maxListWidth: CGFloat = 600
-    /// The detail pane keeps at least this width. The list gets narrower before the detail pane does.
-    static let minDetailWidth: CGFloat = 400
+    static let listWidth: CGFloat = ListWidth.minimum
 
     /// The width the operator set with the divider. Only a drag or a double-click changes it: a window resize does not.
-    @AppStorage("listWidth") private var storedListWidth: Double = Double(ContentView.listWidth)
+    @AppStorage("listWidth") private var storedListWidth: Double = Double(ListWidth.minimum)
     /// The live width during a drag. The stored width changes when the drag ends.
     @State private var dragListWidth: CGFloat?
 
-    /// The largest list width that keeps the detail pane at its minimum width, in a window of this width.
-    static func listWidthLimit(in total: CGFloat) -> CGFloat {
-        max(listWidth, min(maxListWidth, total - minDetailWidth - 1))
-    }
-
     /// The width of the list on screen: the stored (or live) width, clamped to the window.
     private func listWidth(in total: CGFloat) -> CGFloat {
-        let width = dragListWidth ?? CGFloat(storedListWidth)
-        return min(max(width, Self.listWidth), Self.listWidthLimit(in: total)).rounded()
+        ListWidth.shown(dragListWidth ?? CGFloat(storedListWidth), in: total)
     }
 
     var body: some View {
@@ -108,14 +98,14 @@ struct ContentView: View {
                 Divider().opacity(0.4)
                     .overlay {
                         ListResizeHandle(width: listWidth(in: geo.size.width),
-                                         maxWidth: Self.listWidthLimit(in: geo.size.width),
+                                         maxWidth: ListWidth.limit(in: geo.size.width),
                                          dragWidth: $dragListWidth,
                                          storedWidth: $storedListWidth)
                     }
                     // Above the detail pane, so that the right half of the handle gets the pointer.
                     .zIndex(1)
                 detail
-                    .frame(minWidth: Self.minDetailWidth, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: ListWidth.minDetail, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         // On their own views: SwiftUI shows only one of several dialogs that sit on the same view.
@@ -408,6 +398,8 @@ struct ListResizeHandle: View {
 
     /// The list width when the drag started. The new width is this width plus the translation, so it does not drift.
     @State private var startWidth: CGFloat?
+    /// True while the drag gesture is active. SwiftUI resets it also when the gesture is cancelled, without onEnded.
+    @GestureState private var dragging = false
     @State private var hover = false
     @State private var cursorPushed = false
 
@@ -420,28 +412,46 @@ struct ListResizeHandle: View {
             .contentShape(Rectangle())
             .onHover { hover = $0; updateCursor() }
             .onTapGesture(count: 2) {
-                storedWidth = Double(ContentView.listWidth)
-                dragWidth = nil
+                storedWidth = Double(ListWidth.minimum)
+                endDrag()
             }
             .gesture(
                 // Global coordinates: the handle moves with the drag, so local coordinates would make the width jitter.
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($dragging) { _, state, _ in state = true }
                     .onChanged { value in
                         let start = startWidth ?? width
                         if startWidth == nil { startWidth = start; updateCursor() }
-                        dragWidth = min(max(start + value.translation.width, ContentView.listWidth), maxWidth).rounded()
+                        let live = ListWidth.dragged(from: start, by: value.translation.width, limit: maxWidth)
+                        // The live width replaces the shown width only after the width changes horizontally.
+                        if dragWidth != nil || live != start { dragWidth = live }
                     }
                     .onEnded { _ in
-                        if let dragWidth { storedWidth = Double(dragWidth) }
-                        dragWidth = nil
-                        startWidth = nil
-                        updateCursor()
+                        if let start = startWidth, let width = ListWidth.committed(from: start, to: dragWidth) {
+                            storedWidth = Double(width)
+                        }
+                        endDrag()
                     }
             )
+            .onChange(of: dragging) { active in
+                // A cancelled drag resets `dragging` but does not call onEnded. onEnded runs in the same event, so
+                // look on the next turn of the run loop: if the drag is still open, drop it without storing it.
+                guard !active else { return }
+                DispatchQueue.main.async { if startWidth != nil { endDrag() } }
+            }
             .onDisappear {
+                // For example the settings page during a drag: the live width must not stay on the history page.
+                endDrag()
                 if cursorPushed { NSCursor.pop(); cursorPushed = false }
             }
             .accessibilityHidden(true)
+    }
+
+    /// Ends a drag without storing it: the shown width is the stored width again.
+    private func endDrag() {
+        dragWidth = nil
+        startWidth = nil
+        updateCursor()
     }
 
     /// Show the resize cursor while the pointer is on the handle or a drag is active. The pointer can leave the thin
