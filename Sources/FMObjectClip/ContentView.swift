@@ -11,8 +11,19 @@ struct ContentView: View {
     @State private var mouseMonitor: Any?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The list has a fixed width: no divider to drag, no sidebar to collapse.
-    static let listWidth: CGFloat = 340
+    /// The default and minimum width of the list. Drag the divider to make the list wider (see ListResizeHandle).
+    /// The settings page uses this default width for its sidebar.
+    static let listWidth: CGFloat = ListWidth.minimum
+
+    /// The width the operator set with the divider. Only a drag or a double-click changes it: a window resize does not.
+    @AppStorage("listWidth") private var storedListWidth: Double = Double(ListWidth.minimum)
+    /// The live width during a drag. The stored width changes when the drag ends.
+    @State private var dragListWidth: CGFloat?
+
+    /// The width of the list on screen: the stored (or live) width, clamped to the window.
+    private func listWidth(in total: CGFloat) -> CGFloat {
+        ListWidth.shown(dragListWidth ?? CGFloat(storedListWidth), in: total)
+    }
 
     var body: some View {
         Group {
@@ -57,35 +68,45 @@ struct ContentView: View {
     /// The history page: the list on the left, the detail pane on the right, and the filter, archive and search
     /// controls in the toolbar.
     private var history: some View {
-        HStack(spacing: 0) {
-            list
-                .environmentObject(dropFeedback)
-                .modifier(DragSessionCleanup(feedback: dropFeedback))
-                .onDisappear { dropFeedback.clear() }
-                .overlay(alignment: .bottom) {
-                    // A short note about the last action, for example "Moved to Uncategorized" after an unarchive.
-                    ZStack {
-                        if let notice = model.notice {
-                            NoticeView(text: notice)
-                                .padding(.bottom, 14)
-                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                list
+                    .environmentObject(dropFeedback)
+                    .modifier(DragSessionCleanup(feedback: dropFeedback))
+                    .onDisappear { dropFeedback.clear() }
+                    .overlay(alignment: .bottom) {
+                        // A short note about the last action, for example "Moved to Uncategorized" after an unarchive.
+                        ZStack {
+                            if let notice = model.notice {
+                                NoticeView(text: notice)
+                                    .padding(.bottom, 14)
+                                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                            }
                         }
+                        .animation(.easeOut(duration: 0.2), value: model.notice)
                     }
-                    .animation(.easeOut(duration: 0.2), value: model.notice)
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if model.showArchived { ArchiveBanner() }
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let folder = model.historyOverride { HistoryOverrideNote(folder: folder) }
-                }
-                .background(ListKeyResponder(model: model))
-                .frame(width: Self.listWidth)
-                .frame(maxHeight: .infinity)
-                .background(SidebarBackground())
-            Divider().opacity(0.4)
-            detail
-                .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if model.showArchived { ArchiveBanner() }
+                    }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if let folder = model.historyOverride { HistoryOverrideNote(folder: folder) }
+                    }
+                    .background(ListKeyResponder(model: model))
+                    .frame(width: listWidth(in: geo.size.width))
+                    .frame(maxHeight: .infinity)
+                    .background(SidebarBackground())
+                Divider().opacity(0.4)
+                    .overlay {
+                        ListResizeHandle(width: listWidth(in: geo.size.width),
+                                         maxWidth: ListWidth.limit(in: geo.size.width),
+                                         dragWidth: $dragListWidth,
+                                         storedWidth: $storedListWidth)
+                    }
+                    // Above the detail pane, so that the right half of the handle gets the pointer.
+                    .zIndex(1)
+                detail
+                    .frame(minWidth: ListWidth.minDetail, maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         // On their own views: SwiftUI shows only one of several dialogs that sit on the same view.
         .background { Color.clear.modifier(DeleteConfirmation()) }
@@ -362,6 +383,88 @@ struct ContentView: View {
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let date = parser.date(from: iso) else { return iso }
         return date.formatted(date: .abbreviated, time: .standard)
+    }
+}
+
+/// The hit area on the divider between the list and the detail pane. Drag it to change the width of the list.
+/// Double-click it to set the default width again. The pointer is the left-right resize cursor on it and during a drag.
+struct ListResizeHandle: View {
+    /// The width of the list on screen now.
+    let width: CGFloat
+    /// The largest width for this window.
+    let maxWidth: CGFloat
+    @Binding var dragWidth: CGFloat?
+    @Binding var storedWidth: Double
+
+    /// The list width when the drag started. The new width is this width plus the translation, so it does not drift.
+    @State private var startWidth: CGFloat?
+    /// True while the drag gesture is active. SwiftUI resets it also when the gesture is cancelled, without onEnded.
+    @GestureState private var dragging = false
+    @State private var hover = false
+    @State private var cursorPushed = false
+
+    static let hitWidth: CGFloat = 8
+
+    var body: some View {
+        Color.clear
+            .frame(width: Self.hitWidth)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onHover { hover = $0; updateCursor() }
+            .onTapGesture(count: 2) {
+                storedWidth = Double(ListWidth.minimum)
+                endDrag()
+            }
+            .gesture(
+                // Global coordinates: the handle moves with the drag, so local coordinates would make the width jitter.
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($dragging) { _, state, _ in state = true }
+                    .onChanged { value in
+                        let start = startWidth ?? width
+                        if startWidth == nil { startWidth = start; updateCursor() }
+                        let live = ListWidth.dragged(from: start, by: value.translation.width, limit: maxWidth)
+                        // The live width replaces the shown width only after the width changes horizontally.
+                        if dragWidth != nil || live != start { dragWidth = live }
+                    }
+                    .onEnded { _ in
+                        if let start = startWidth, let width = ListWidth.committed(from: start, to: dragWidth) {
+                            storedWidth = Double(width)
+                        }
+                        endDrag()
+                    }
+            )
+            .onChange(of: dragging) { active in
+                // A cancelled drag resets `dragging` but does not call onEnded. onEnded runs in the same event, so
+                // look on the next turn of the run loop: if the drag is still open, drop it without storing it.
+                guard !active else { return }
+                DispatchQueue.main.async { if startWidth != nil { endDrag() } }
+            }
+            .onDisappear {
+                // For example the settings page during a drag: the live width must not stay on the history page.
+                endDrag()
+                if cursorPushed { NSCursor.pop(); cursorPushed = false }
+            }
+            .accessibilityHidden(true)
+    }
+
+    /// Ends a drag without storing it: the shown width is the stored width again.
+    private func endDrag() {
+        dragWidth = nil
+        startWidth = nil
+        updateCursor()
+    }
+
+    /// Show the resize cursor while the pointer is on the handle or a drag is active. The pointer can leave the thin
+    /// handle during a fast drag, so the cursor stays until the drag ends.
+    private func updateCursor() {
+        let want = hover || startWidth != nil
+        if want, !cursorPushed {
+            NSCursor.resizeLeftRight.push()
+            cursorPushed = true
+        } else if !want, cursorPushed {
+            NSCursor.pop()
+            cursorPushed = false
+        }
     }
 }
 
