@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="178" name="AVPlayer Set Playback State">
+    <PlaybackState value="Stopped"/>
+  </Step>
+</fmxmlsnippet>
+<!-- PlaybackState value: "Paused" | "Playing" | "Stopped" -->
+<!-- See https://help.claris.com/en/pro-help/content/avplayer-set-playback-state.html -->

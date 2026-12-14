@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="16" name="Go to Record/Request/Page">
+    <NoInteract state="True"/>
+    <RowPageLocation value="ByCalculation"/>
+    <Calculation><![CDATA[""]]></Calculation>
+  </Step>
+</fmxmlsnippet>
+<!-- RowPageLocation value: "First" | "Last" | "Previous" | "Next" | "ByCalculation" -->
+<!-- Exit state: "True" exits after last/first row (only applies when RowPageLocation is "Previous" or "Next"). "False" does not exit. -->
+<!-- NoInteract state: "True" suppresses dialog (With dialog: Off). "False" shows dialog for user to confirm number. Only applies to "ByCalculation". -->
+<!-- Optional: Exit (with Previous/Next only), Calculation (for ByCalculation option). -->
+<!-- Moves to a record or report page, or displays a find request. In Browse mode: moves to record; in Find mode: displays find request; in Preview mode: moves to report page. -->
+<!-- Server-side scripts, Data API, and CWP: do not support ByCalculation option. -->
+<!-- Partial support on Server (no ByCalculation), Cloud (no ByCalculation), Data API (no ByCalculation), and CWP (no ByCalculation). -->
+<!-- See https://help.claris.com/en/pro-help/content/go-to-record-request-page.html -->

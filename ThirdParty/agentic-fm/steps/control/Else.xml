@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="69" name="Else">
+    <Restore state="False"/>
+  </Step>
+</fmxmlsnippet>
+<!-- Restore state: "True" uses stored/specified settings. "False" does not restore stored settings. -->
+<!-- Must appear between a matching If and End If step. -->
+<!-- See https://help.claris.com/en/pro-help/content/else.html -->

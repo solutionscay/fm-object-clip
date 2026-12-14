@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="35" name="Import Records">
+    <NoInteract state="True"/>
+    <Restore state="True"/>
+    <VerifySSLCertificates state="False"/>
+    <DataSourceType value="File"/>
+    <UniversalPathList>$path</UniversalPathList>
+    <ImportOptions CharacterSet="UTF-8" PreserveContainer="False" MatchFieldNames="False" AutoEnter="True" SplitRepetitions="False" method="Add"/>
+    <Table id="" name=""/>
+    <TargetFields>
+      <Field FieldOptions="0" map="Import" id="" name=""/>
+      <Field FieldOptions="0" map="DoNotImport" id="" name=""/>
+    </TargetFields>
+  </Step>
+</fmxmlsnippet>
+<!-- NoInteract state: "True" suppresses dialog (With dialog: Off). "False" shows dialog. -->
+<!-- Restore state: "True" uses stored import order. "False" does not restore stored import order. -->
+<!-- VerifySSLCertificates state: "True" verifies SSL certificates (Verify SSL Certificates). "False" does not verify. Flag-style in HR. -->
+<!-- DataSourceType value: "File" | "Folder" | "XMLSource" -->
+<!-- ImportOptions method: "Add" (HR: Add) | "UpdateOnMatch" (HR: Update) | "Update" (HR: Replace). Note: HR "Update" = XML "UpdateOnMatch", HR "Replace" = XML "Update". -->
+<!-- ImportOptions attributes: CharacterSet, PreserveContainer, MatchFieldNames, AutoEnter, SplitRepetitions, AddRemainingRecords. -->
+<!-- Field map attribute: "Import" | "DoNotImport" | "Match" (for UpdateOnMatch key fields). -->
+<!-- Profile: varies by DataSourceType. File: DataType codes (FMPR, TABS, COMS, MRGE, XLS, XLSX, DBF). Folder: ImportByReference, PictureAndMovieImport, IncludeEnclosedFolders, FolderName. XMLSource: XMLType/XSLType with File/Http/Calculation child elements. -->
+<!-- Optional: NoInteract, Restore, VerifySSLCertificates, Profile, ImportOptions, Table (target table), TargetFields (field mapping). -->
+<!-- Imports records from specified file or data source. -->
+<!-- If source file is open, found set is imported; if not, all records in source table are imported. -->
+<!-- Can set import order using Specify import order option, or perform with dialog box so user can set new criteria (e.g., importing data as new table). -->
+<!-- When import source fields and target fields mapped using matching names, field name matching is performed dynamically each time script step runs. -->
+<!-- To specify variable file path: place variable first in file path list followed by path to local file in format you want to import. When choosing Specify import order, step uses first file path it can locate. Because step can't evaluate variable until script runs, it uses next path (local file) to enable choosing options. However, when script runs, step uses file path defined by variable if variable can be evaluated. If only variable specified and not using Specify import order options, First Row Option dialog displays to choose whether first row contains field names. -->
+<!-- In server-side scripts: if NoInteract set to "On" (dialog), option is dimmed but step runs as if NoInteract is "True". Returns error for: importing to new table, importing from folder, importing images to container field. Only certain folders can be accessed (see Paths in server-side scripts). -->
+<!-- FileMaker Go: importing only from FileMaker Pro, CSV, TSV, DBF, and merge file formats supported; importing to new table not supported. -->
+<!-- WebDirect: not supported in mobile browsers; Specify data source option not supported (users must specify file accessible by web browser); importing only from FileMaker Pro, CSV, TSV, DBF, merge, and Excel formats supported. -->
+<!-- Server-side scripts, Go, and WebDirect support following options only if NoInteract is "True": source files in custom-separated values format; any row as field names (if NoInteract is "False", only first row can be specified); performing auto-enter options for individual fields. In WebDirect, if options predefined and NoInteract is "False", options users choose when script runs override predefined options. -->
+<!-- Partial support on Go (limited formats, no new table), WebDirect (no mobile browser, no Specify data source, limited formats), Server (restricted folders, errors for new table/folder/images), and Cloud (restricted folders, errors for new table/folder/images). Not supported on Data API or CWP. -->
+<!-- See https://help.claris.com/en/pro-help/content/import-records.html -->

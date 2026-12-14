@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="45" name="Undo/Redo">
+    <UndoRedo value="Undo"/>
+  </Step>
+</fmxmlsnippet>
+<!-- UndoRedo value: "Undo" | "Redo" | "Toggle" -->
+<!-- See https://help.claris.com/en/pro-help/content/undo-redo.html -->

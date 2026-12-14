@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="89" name="# (comment)">
+    <Text>Text of the comment goes here.</Text>
+  </Step>
+</fmxmlsnippet>
+<!-- See https://help.claris.com/en/pro-help/content/comment.html -->

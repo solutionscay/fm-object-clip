@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="196" name="Close Data File">
+    <Calculation><![CDATA[$fileID]]></Calculation>
+  </Step>
+</fmxmlsnippet>
+<!-- See https://help.claris.com/en/pro-help/content/close-data-file.html -->

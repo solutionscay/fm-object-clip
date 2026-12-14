@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="37" name="Save a Copy as">
+    <CreateDirectories state="True"/>
+    <AutoOpen state="False"/>
+    <CreateEmail state="False"/>
+    <SaveAsType value="Copy"/>
+    <UniversalPathList>$path</UniversalPathList>
+  </Step>
+</fmxmlsnippet>
+<!-- SaveAsType value: "Copy" (copy of current file) | "CompactedCopy" (compacted copy, smaller) | "Clone" (no records) | "SelfContainedCopy" (self-contained single file) -->
+<!-- CreateDirectories state: "True" creates folders in the output path if they don't exist. "False" does not. -->
+<!-- AutoOpen state: "True" opens the output file with the default application. "False" does not. -->
+<!-- CreateEmail state: "True" creates a new email with the file as attachment. "False" does not. -->
+<!-- Optional: UniversalPathList (output file path). If omitted, the Save As dialog is shown. -->
+<!-- In FileMaker Pro, not supported when the current file is hosted. -->
+<!-- In FileMaker Go: use SelfContained (embeds container objects); Create folders is not supported. -->
+<!-- See https://help.claris.com/en/pro-help/content/save-a-copy-as.html -->

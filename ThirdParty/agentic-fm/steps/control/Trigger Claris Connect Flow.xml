@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="211" name="Trigger Claris Connect Flow">
+    <NoInteract state="True"/>
+    <DontEncodeURL state="False"/>
+    <SelectAll state="True"/>
+    <VerifySSLCertificates state="False"/>
+    <Flow>&lt;unknown&gt;</Flow>
+    <CURLOptions>
+      <Calculation><![CDATA["--request POST --header \"Content-Type: application/json\" --data "]]></Calculation>
+    </CURLOptions>
+    <Text>&lt;unknown&gt;</Text>
+  </Step>
+</fmxmlsnippet>
+<!-- NoInteract state: "True" suppresses the associated dialog. "False" shows the dialog. -->
+<!-- See https://help.claris.com/en/pro-help/content/trigger-claris-connect-flow.html -->

@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="64" name="Send DDE Execute">
+    <ContentType value="File"/>
+  </Step>
+</fmxmlsnippet>
+<!-- See https://help.claris.com/en/pro-help/content/send-dde-execute-windows.html -->

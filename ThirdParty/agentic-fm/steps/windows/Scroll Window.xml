@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="81" name="Scroll Window">
+    <ScrollOperation value="Home"/>
+  </Step>
+</fmxmlsnippet>
+<!-- ScrollOperation value: "Home" | "End" | "PageUp" | "PageDown" | "ToSelection" -->
+<!-- See https://help.claris.com/en/pro-help/content/scroll-window.html -->
