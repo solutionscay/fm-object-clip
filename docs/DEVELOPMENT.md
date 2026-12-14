@@ -131,7 +131,8 @@ Change this file, and the README, in the pull request itself.
 1. Run `fm-object-clip-cli skeleton XMSS > steps.xml`.
 2. Find the step name with `fm-object-clip-cli steps --category control`.
 3. Run `fm-object-clip-cli example-step "Set Variable"`. The CLI writes XML to stdout and the source to stderr.
-   It checks the newest matches first, including archived clips. If no single step passes without warnings or errors, the CLI uses the template.
+   It checks the newest matches first, including archived clips. It ignores missing block partners for single-step examples.
+   If no match passes the other checks, the CLI uses the template.
    Use `--template` to skip history and get the template with guidance.
 4. Replace the sample step in `steps.xml` with your steps. Include both ends of each block.
 5. Run `fm-object-clip-cli validate steps.xml --class XMSS`. Use `--json` for a list of findings.

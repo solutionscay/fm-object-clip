@@ -53,7 +53,9 @@ public struct StepCatalog: Decodable {
                 let value = Titles.attr(step, "name") ?? ""
                 if value.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame {
                     let xml = SnippetValidator.wrap(step.xmlString, cls: .XMSS)
-                    guard SnippetValidator.validate(Data(xml.utf8), cls: .XMSS).isEmpty else { continue }
+                    // Extracting one step leaves its block partners behind.
+                    let findings = SnippetValidator.validate(Data(xml.utf8), cls: .XMSS)
+                    guard findings.allSatisfy({ $0.rule == "S005" || $0.rule == "S006" }) else { continue }
                     return (xml, "history \(entry.id) (\(entry.source))")
                 }
             }

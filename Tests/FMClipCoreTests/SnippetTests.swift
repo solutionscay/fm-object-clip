@@ -115,6 +115,18 @@ final class SnippetTests: XCTestCase {
         }
     }
 
+    func testBlockExamplesComeFromHistory() throws {
+        let store = try HistoryStore(folder: folder)
+        let names = ["If", "Else If", "Else", "End If", "Loop", "End Loop"]
+        let xml = SnippetValidator.wrap(try names.map(body).joined(), cls: .XMSS)
+        let entry = try store.add(Data(xml.utf8), cls: .XMSS)
+        for name in names {
+            let result = try runCLI(["example-step", name, "--json"])
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: result.1) as? [String: String])
+            XCTAssertTrue(json["source"]?.contains(entry.id) == true, name)
+        }
+    }
+
     func testExampleSkipsHistoryWithWarnings() throws {
         let store = try HistoryStore(folder: folder)
         let step = try XCTUnwrap(StepCatalog.lookup("Set Window Title"))
