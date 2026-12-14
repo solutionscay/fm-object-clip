@@ -36,22 +36,6 @@ public struct StepCatalog: Decodable {
         return all.first { $0.name.caseInsensitiveCompare(key) == .orderedSame }
     }
 
-    /// A short insertion, deletion or substitution in a step name.
-    public static func suggestion(_ name: String) -> String? {
-        let key = name.lowercased()
-        guard key.count >= 4 else { return nil }
-        var best: String?
-        var distance = 3
-        for step in all where abs(step.name.count - key.count) < distance {
-            let edits = step.name.lowercased().difference(from: key).count
-            if edits < distance {
-                best = step.name
-                distance = edits
-            }
-        }
-        return best
-    }
-
     public var template: (xml: String, notes: String) {
         let text = StepData.templates[id]!
         let end = text.range(of: "</fmxmlsnippet>")!.upperBound
@@ -68,7 +52,9 @@ public struct StepCatalog: Decodable {
             for step in Titles.nodes(doc, "/fmxmlsnippet/Step") {
                 let value = Titles.attr(step, "name") ?? ""
                 if value.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame {
-                    return (SnippetValidator.wrap(step.xmlString, cls: .XMSS), "history \(entry.id) (\(entry.source))")
+                    let xml = SnippetValidator.wrap(step.xmlString, cls: .XMSS)
+                    guard SnippetValidator.validate(Data(xml.utf8), cls: .XMSS).isEmpty else { continue }
+                    return (xml, "history \(entry.id) (\(entry.source))")
                 }
             }
         }

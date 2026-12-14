@@ -12,8 +12,7 @@ public enum SnippetValidator {
             self.message = message
             self.step = step
             self.name = name
-            let example = rule == "S008" ? StepCatalog.suggestion(name ?? "") ?? name : name
-            self.hint = example.map { "example-step \"\($0)\"" }
+            self.hint = rule == "S008" || name == "" ? nil : name.map { "example-step \"\($0)\"" }
         }
 
         public var line: String {
@@ -78,12 +77,12 @@ public enum SnippetValidator {
         }
         guard cls == .XMSS else { return findings }
 
-        var stack: [(index: Int, name: String, end: String, hasElse: Bool)] = []
+        var stack: [(index: Int, name: String, hasElse: Bool)] = []
         for (offset, node) in children.enumerated() {
             let name = Titles.attr(node, "name") ?? ""
             let index = offset + 1
-            func report(_ rule: String, _ message: String, warning: Bool = false) {
-                findings.append(Finding(rule, message, step: index, name: name, warning: warning))
+            func report(_ rule: String, _ message: String, error: Bool = false) {
+                findings.append(Finding(rule, message, step: index, name: name, warning: !error))
             }
             for key in ["enable", "id", "name"] where (Titles.attr(node, key) ?? "").isEmpty {
                 report("S004", "missing \(key) attribute")
@@ -93,59 +92,56 @@ public enum SnippetValidator {
                 continue
             }
             if let id = Titles.attr(node, "id"), id != String(step.id) {
-                report("S012", "id=\"\(id)\", expected \(step.id)", warning: true)
+                report("S012", "id=\"\(id)\", expected \(step.id)")
             }
             let params = step.params
             var allowed = Set(params.compactMap { $0.path.first })
+            allowed.formUnion(["DisableStepCollapsed", "StepCollapsed", "Breakpoint"])
             if params.contains(where: { $0.type == "fieldOrVariable" }) { allowed.insert("Text") }
             // Additional spellings and elements in the pinned templates.
             if step.name == "Configure Region Monitor Script" { allowed.insert("Text") }
             if step.name == "Configure AI Account" { allowed.insert("SetLLMAccout") }
             if step.name == "Go to Related Record" { allowed.insert("Animation") }
-            let elements = Titles.nodes(node, "*")
-            if step.selfClosing && !elements.isEmpty { report("S009", "this step takes no parameters", warning: true) }
-            if !step.selfClosing && elements.isEmpty && !params.isEmpty {
-                report("S009", "this step normally has child elements", warning: true)
-            }
-            for child in elements where !allowed.contains(child.name ?? "") {
-                report("S013", "unknown child <\(child.name ?? "")>", warning: true)
+            for child in Titles.nodes(node, "*") where !allowed.contains(child.name ?? "") {
+                report("S013", "unknown child <\(child.name ?? "")>")
             }
             for param in params {
                 let path = param.path.joined(separator: "/")
                 let matches = Titles.nodes(node, path)
                 // FileMaker supplies this internal marker on paste for natural-language queries.
                 if param.required == true && matches.isEmpty && !(step.name == "Perform Semantic Find" && path == "UniversalPathList") {
-                    report("S014", "missing required \(path)")
+                    report("S014", "catalog expects \(path)")
                 }
                 guard let attr = param.xmlAttr else { continue }
                 for element in matches {
                     guard let value = Titles.attr(element, attr) else { continue }
                     if param.type == "boolean", !["True", "False"].contains(value) {
-                        report("S016", "\(path) \(attr) must be True or False", warning: true)
+                        report("S016", "\(path) \(attr) must be True or False")
                     } else if param.type == "enum", let values = param.enumValues, !values.contains(value) {
-                        report("S015", "\(path) \(attr) must be one of \(values.joined(separator: ", "))", warning: true)
+                        report("S015", "\(path) \(attr) must be one of \(values.joined(separator: ", "))")
                     }
                 }
             }
 
-            guard let block = step.blockPair, let partner = block.partners.first else { continue }
-            switch block.role {
-            case "open":
-                stack.append((index, step.name, partner, false))
-            case "close":
+            // Transactions can cross an If or Loop. Only these two blocks must nest.
+            switch step.name {
+            case "If", "Loop":
+                stack.append((index, step.name, false))
+            case "End If", "End Loop":
+                let partner = String(step.name.dropFirst(4))
                 if stack.last?.name == partner { stack.removeLast() }
-                else { report("S005", "no matching \(partner)") }
-            case "middle":
-                if stack.last?.name != partner { report("S006", "outside \(partner)") }
-                else if stack.last?.hasElse == true { report("S006", "cannot follow Else") }
+                else { report("S005", "no matching \(partner)", error: true) }
+            case "Else", "Else If":
+                if stack.last?.name != "If" { report("S006", "outside If", error: true) }
+                else if stack.last?.hasElse == true { report("S006", "cannot follow Else", error: true) }
                 else if step.name == "Else" { stack[stack.count - 1].hasElse = true }
-            case "inner":
-                if !stack.contains(where: { $0.name == partner }) { report("S007", "outside \(partner)") }
+            case "Exit Loop If":
+                if !stack.contains(where: { $0.name == "Loop" }) { report("S007", "outside Loop") }
             default: break
             }
         }
         for block in stack {
-            findings.append(Finding("S005", "no matching \(block.end)", step: block.index, name: block.name))
+            findings.append(Finding("S005", "no matching End \(block.name)", step: block.index, name: block.name))
         }
         return findings
     }

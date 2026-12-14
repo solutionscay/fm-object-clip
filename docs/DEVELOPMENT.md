@@ -131,13 +131,16 @@ Change this file, and the README, in the pull request itself.
 1. Run `fm-object-clip-cli skeleton XMSS > steps.xml`.
 2. Find the step name with `fm-object-clip-cli steps --category control`.
 3. Run `fm-object-clip-cli example-step "Set Variable"`. The CLI writes XML to stdout and the source to stderr.
-   It uses the newest match in the history, including archived clips. Use `--template` to skip history and get the template with guidance.
+   It checks the newest matches first, including archived clips. If no single step passes without warnings or errors, the CLI uses the template.
+   Use `--template` to skip history and get the template with guidance.
 4. Replace the sample step in `steps.xml` with your steps. Include both ends of each block.
 5. Run `fm-object-clip-cli validate steps.xml --class XMSS`. Use `--json` for a list of findings.
 6. Correct the errors. Run `fm-object-clip-cli add steps.xml --class XMSS`.
 
 Warnings do not stop `add`. The `--force` option skips validation and the portal check.
-Validation checks XML structure and step parameters. It does not evaluate calculations.
+Validation errors cover malformed XML, the wrong root or class content, and unbalanced If or Loop blocks.
+The catalog can omit new steps or list optional parameters as required. These differences produce warnings.
+The CLI does not evaluate calculations.
 For tables, fields and layout objects, use `XMTB`, `XMFD` and `XML2` respectively.
 
 ### Update the step templates

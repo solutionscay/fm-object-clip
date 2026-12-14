@@ -58,15 +58,16 @@ final class SnippetTests: XCTestCase {
         XCTAssertEqual(check("<Field/>").first?.rule, "S020")
         XCTAssertEqual(check("<Script/>").first?.rule, "S003")
         XCTAssertEqual(check("").first?.rule, "S010")
-        XCTAssertEqual(check("<Step/>").first?.rule, "S004")
+        XCTAssertTrue(check("<Step/>").allSatisfy { $0.level == "warning" })
+        XCTAssertTrue(check(##"<Step enable="True" id="89" name="# (comment)"/>"##).isEmpty)
         let unknown = try check(body("Set Variable") + #"<Step name="Bad" enable="True" id="1"/>"#)
         XCTAssertEqual(unknown.first?.rule, "S008")
         XCTAssertEqual(unknown.first?.step, 2)
-        XCTAssertEqual(unknown.first?.hint, "example-step \"Bad\"")
-        XCTAssertEqual(StepCatalog.suggestion("Set Varible"), "Set Variable")
+        XCTAssertNil(unknown.first?.hint)
+        XCTAssertNil(StepCatalog.lookup("Set Varible"))
         let missing = check(#"<Step name="Set Variable" enable="True" id="141"><Value/></Step>"#)
         XCTAssertEqual(missing.map(\.rule), ["S014", "S014"])
-        XCTAssertTrue(missing.allSatisfy { $0.level == "error" && $0.name == "Set Variable" })
+        XCTAssertTrue(missing.allSatisfy { $0.level == "warning" && $0.name == "Set Variable" })
         let warnings = check(#"<Step name="Set Error Capture" enable="True" id="0"><Set state="bad"/><Other/></Step>"#)
         XCTAssertEqual(Set(warnings.map(\.rule)), ["S012", "S013", "S016"])
         XCTAssertTrue(warnings.allSatisfy { $0.level == "warning" })
@@ -75,10 +76,59 @@ final class SnippetTests: XCTestCase {
     func testBlocks() throws {
         XCTAssertEqual(try check(body("If")).first?.rule, "S005")
         XCTAssertEqual(try check(body("End Loop")).first?.rule, "S005")
-        XCTAssertEqual(try check(body("Revert Transaction")).first?.rule, "S007")
+        let crossing = try ["Open Transaction", "If", "Commit Transaction", "End If"].map(body).joined()
+        XCTAssertTrue(check(crossing).isEmpty)
+        XCTAssertEqual(try check(body("Exit Loop If")).first?.level, "warning")
+        for names in [["If"], ["End Loop"], ["Else"], ["If", "Else", "Else", "End If"], ["Loop", "If", "End Loop", "End If"]] {
+            XCTAssertTrue(try check(names.map(body).joined()).contains { $0.level == "error" })
+        }
         XCTAssertEqual(try check(body("Exit Loop If")).first?.rule, "S007")
         XCTAssertEqual(try check(["If", "Else", "Else If", "End If"].map(body).joined()).first?.rule, "S006")
         XCTAssertTrue(try check(["Loop", "If", "Exit Loop If", "End If", "End Loop"].map(body).joined()).isEmpty)
+    }
+
+    func testCopyBacksAndNewStepPassValidateAndAdd() throws {
+        // FileMaker 26.0.3 copy-backs from agentic-fm, get-folder-path c01 and new-window CURR.
+        let folderPath = #"""
+        <Step enable="True" id="181" name="Get Folder Path">
+          <AllowFolderCreation state="True"/>
+          <DisableStepCollapsed state="False"/>
+          <Name>$result</Name>
+        </Step>
+        """#
+        let window = #"""
+        <Step enable="True" id="122" name="New Window">
+          <DisableStepCollapsed state="False"/>
+          <LayoutDestination value="CurrentLayout"/>
+          <NewWndStyles DimParentWindow="No" Toolbars="Yes" MenuBar="Yes" Style="Document" Close="Yes" Minimize="Yes" Maximize="Yes" Resize="Yes" Styles="1076299266"/>
+        </Step>
+        """#
+        let newer = #"<Step id="0" enable="True" name="Set Variable by Name"/>"#
+        let input = folder.appendingPathComponent("sample.xml")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (step, rules) in [(folderPath, ["S014", "S014", "S014"]), (window, ["S014"]), (newer, ["S008"])] {
+            XCTAssertEqual(check(step).map(\.rule), rules)
+            try Data(SnippetValidator.wrap(step, cls: .XMSS).utf8).write(to: input)
+            for command in ["validate", "add"] {
+                XCTAssertEqual(try runCLI([command, input.path, "--class", "XMSS"]).0, 0)
+            }
+        }
+    }
+
+    func testExampleSkipsHistoryWithWarnings() throws {
+        let store = try HistoryStore(folder: folder)
+        let step = try XCTUnwrap(StepCatalog.lookup("Set Window Title"))
+        let current = #"""
+        <Step enable="True" id="124" name="Set Window Title">
+          <Window value="Current"/><Name><Calculation>"Sample"</Calculation></Name>
+        </Step>
+        """#
+        XCTAssertEqual(check(current).map(\.rule), ["S014"])
+        try store.add(Data(SnippetValidator.wrap(current, cls: .XMSS).utf8), cls: .XMSS)
+        let result = try runCLI(["example-step", "set window title"])
+        XCTAssertEqual(String(decoding: result.1, as: UTF8.self), step.template.xml + "\n")
+        let older = try store.add(Data(step.template.xml.utf8), cls: .XMSS, now: .distantPast)
+        XCTAssertTrue(step.example(in: store)?.source.contains(older.id) == true)
     }
 
     func testHistoryAndForcedTemplate() throws {

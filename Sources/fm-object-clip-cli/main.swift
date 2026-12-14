@@ -12,9 +12,9 @@ Usage: fm-object-clip-cli [--history DIR] [--json] COMMAND [ARGS]
 Write a FileMaker snippet:
   steps [--category C] [--search TEXT]   list step names, ids and block pairs
   skeleton CLASS                        start a snippet, for example skeleton XMSS > steps.xml
-  example-step NAME [--template] [--no-notes]
-                              newest history example or built-in template, XML to stdout
-                              --template skips history, --no-notes hides template guidance on stderr
+  example-step NAME [--template]
+                              newest clean history example or built-in template, XML to stdout
+                              --template skips history. Source and template guidance go to stderr.
   validate FILE.xml --class C check the snippet before add (exit 1 for errors)
   add FILE.xml --class C      validate and save (see write commands below)
 
@@ -119,7 +119,7 @@ struct Arguments {
 
     static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--category", "--name", "--order"]
     static let flagOptions: Set<String> = ["--json", "--no-folder", "--help", "-h", "--force", "--replace", "--active",
-                                           "--archived", "--template", "--no-notes"]
+                                           "--archived", "--template"]
 
     init(_ raw: [String]) throws {
         var i = 0
@@ -308,15 +308,14 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         if args.json { printJSON(["class": cls.rawValue, "xml": xml]) } else { print(xml) }
 
     case "example-step":
-        try need(args, 2, "example-step NAME [--template] [--no-notes]")
+        try need(args, 2, "example-step NAME [--template]")
         guard let step = StepCatalog.lookup(p[1]) else {
-            let hint = StepCatalog.suggestion(p[1]).map { "did you mean \"\($0)\"?" } ?? "run steps"
-            throw fail(.notFound, "no step \"\(p[1])\", \(hint)")
+            throw fail(.notFound, "no step \"\(p[1])\", run steps")
         }
         let example = args.flags.contains("--template") ? nil : try step.example(in: openStore(args))
         let source = example?.source ?? StepCatalog.source
         let xml = example?.xml ?? step.template.xml
-        let notes = example == nil && !args.flags.contains("--no-notes") ? step.template.notes : ""
+        let notes = example == nil ? step.template.notes : ""
         if args.json {
             printJSON(["source": source, "xml": xml, "notes": notes, "name": step.name])
         } else {
