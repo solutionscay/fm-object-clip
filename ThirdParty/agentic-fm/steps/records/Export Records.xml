@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="36" name="Export Records">
+    <NoInteract state="True"/>
+    <CreateDirectories state="True"/>
+    <Restore state="True"/>
+    <AutoOpen state="True"/>
+    <CreateEmail state="True"/>
+    <Profile FieldDelimiter="&#9;" IsPredefined="-1" FieldNameRow="-1" DataType="TABS"/>
+    <UniversalPathList>$path</UniversalPathList>
+    <ExportOptions FormatUsingCurrentLayout="False" CharacterSet="UTF-8"/>
+    <ExportEntries>
+      <ExportEntry>
+        <Field table="" id="0" name=""/>
+      </ExportEntry>
+      <ExportEntry>
+        <Field table="" id="0" name=""/>
+      </ExportEntry>
+    </ExportEntries>
+    <SummaryFields>
+      <Field GroupByFieldIsSelected="True" table="" id="0" name=""/>
+    </SummaryFields>
+  </Step>
+</fmxmlsnippet>
+<!-- NoInteract state: "True" suppresses dialogs (HR: With dialog: Off). "False" shows dialogs (HR: With dialog: On). -->
+<!-- CreateDirectories state: "True" creates folders (HR: Create folders: On). "False" does not (HR: Create folders: Off). -->
+<!-- Restore state: "True" uses stored export order. "False" does not. Not shown in HR. -->
+<!-- AutoOpen state: "True" opens file after saving (HR: Automatically open shown). "False" does not (HR: omitted). -->
+<!-- CreateEmail state: "True" creates email with attachment (HR: Create email shown). "False" does not (HR: omitted). -->
+<!-- Profile DataType: "TABS" (Tab-Separated Values) | "COMS" (Comma-Separated Values) | "DBF " (dBASE) | "MRGE" (Merge) | "HTML" (HTML Table) | "FMPR" (FileMaker Pro) | "XML " (XML) | "XLSX" (Excel .xlsx). See shared-enums.md for full details. -->
+<!-- ExportOptions: FormatUsingCurrentLayout "True"/"False" (checkbox: Apply current layout's data formatting). CharacterSet: see shared-enums.md for HR labels. -->
+<!-- SummaryFields: optional group-by fields with GroupByFieldIsSelected="True" attribute. Dialog-managed. -->
+<!-- Required: UniversalPathList (output file path; can specify multiple paths one per line; FileMaker Pro uses first path it locates). -->
+<!-- Optional: NoInteract, CreateDirectories, Restore (specify export order), Profile (export format and options), ExportOptions, AutoOpen, CreateEmail, ExportEntries (fields to export with order). -->
+<!-- Exports records to specified file. Exports all records currently being browsed. To limit records, use find request before Export Records. -->
+<!-- File type depends on import requirements of program using exported data. Can export as Microsoft Excel worksheet by choosing Excel Workbooks (.xlsx). -->
+<!-- If XML specified as export file type, Specify XML and XSL Options dialog appears to specify XML grammar and optional XSLT style sheet for transformation. XSLT source may be file, HTTP request result, or calculation generating file path or HTTP request. -->
+<!-- Do not export fields whose name is entirely numeric (e.g., "2") or single-byte kana character (Japanese) using FMPDSORESULT grammar. -->
+<!-- If script does not specify absolute path and database file containing script is hosted, path is assumed to be current user's Documents folder. -->
+<!-- In server-side scripts: if NoInteract not set to "True", "(NOT compatible)" appears in script step but script runs as if NoInteract is "True". -->
+<!-- Server-side scripts: exporting to .fmp12 format not supported; only certain folders can be accessed (see Paths in server-side scripts documentation). -->
+<!-- FileMaker Go: exporting to .fmp12 or XML formats not supported; CreateDirectories option not supported. -->
+<!-- WebDirect: not supported in mobile browsers; exporting to .fmp12, XML, XLS, or XLSX formats not supported; CreateDirectories option not supported; if Specify output file selected, outputs with specified filename and file type but ignores file path; outputs to web browser's default download location; if field/record data too long for export format, Get(LastError) returns 0 rather than 736. -->
+<!-- Partial support on Go (no .fmp12, XML, or CreateDirectories), WebDirect (no mobile browser, .fmp12, XML, XLS, XLSX, or CreateDirectories; ignores path), Server (no .fmp12; restricted folders), and Cloud (no .fmp12; restricted folders). Not supported on Data API or CWP. -->
+<!-- See https://help.claris.com/en/pro-help/content/export-records.html -->

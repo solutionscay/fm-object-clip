@@ -34,6 +34,7 @@ fi
 sdk=$(xcrun --sdk macosx --show-sdk-version)
 vtool -set-build-version macos 13.0 "$sdk" -replace -output "$app/Contents/MacOS/FMObjectClip" "$app/Contents/MacOS/FMObjectClip"
 codesign --force --sign - "$app/Contents/MacOS/FMObjectClip"
+cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

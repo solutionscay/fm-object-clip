@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="104" name="Delete Portal Row">
+    <NoInteract state="False"/>
+  </Step>
+</fmxmlsnippet>
+<!-- NoInteract state: "True" suppresses the associated dialog. "False" shows the dialog. -->
+<!-- See https://help.claris.com/en/pro-help/content/delete-portal-row.html -->

@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="19" name="Check Record"/>
+</fmxmlsnippet>
+<!-- See https://help.claris.com/en/pro-help/content/check-record.html -->

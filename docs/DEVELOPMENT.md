@@ -125,3 +125,28 @@ The classes, the pasteboard type names, the `FOPN` and `FOPF` classes for the na
 The user guide and the reference are on the [wiki](https://github.com/solutionscay/fm-object-clip/wiki). A pull request cannot change the wiki. If your change alters a CLI command, its JSON, a history or backup file, or the clipboard format, say so in the pull request, and paste the new text for the wiki page. The maintainer updates the wiki when the pull request is merged.
 
 Change this file, and the README, in the pull request itself.
+
+## Write a snippet with the CLI
+
+1. Run `fm-object-clip-cli skeleton XMSS > steps.xml`.
+2. Find the step name with `fm-object-clip-cli steps --category control`.
+3. Run `fm-object-clip-cli example-step "Set Variable"`. The CLI writes XML to stdout and the source to stderr.
+   It checks the newest matches first, including archived clips. It ignores missing block partners for single-step examples.
+   If no match passes the other checks, the CLI uses the template.
+   Use `--template` to skip history and get the template with guidance.
+4. Replace the sample step in `steps.xml` with your steps. Include both ends of each block.
+5. Run `fm-object-clip-cli validate steps.xml --class XMSS`. Use `--json` for a list of findings.
+6. Correct the errors. Run `fm-object-clip-cli add steps.xml --class XMSS`.
+
+Warnings do not stop `add`. The `--force` option skips validation and the portal check.
+Validation errors cover malformed XML, the wrong root or class content, and unbalanced If or Loop blocks.
+The catalog can omit new steps or list optional parameters as required. These differences produce warnings.
+The CLI does not evaluate calculations.
+For tables, fields and layout objects, use `XMTB`, `XMFD` and `XML2` respectively.
+
+### Update the step templates
+
+Run `scripts/update-step-templates.sh SHA` with the full commit ID from [agentic-fm](https://github.com/petrowsky/agentic-fm).
+The script uses Git over SSH and Python 3. It checks the names and IDs, copies the upstream files and regenerates
+`Sources/FMClipCore/StepData.generated.swift`. Review the diff and the licenses in `THIRD_PARTY_NOTICES.md`.
+Run `swift test` and `scripts/make-app.sh`. Commit the upstream files, generated Swift and notices together.

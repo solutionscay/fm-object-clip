@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<fmxmlsnippet type="FMObjectList">
+  <Step enable="True" id="49" name="Clear">
+    <SelectAll state="True"/>
+    <Field table="" id="0" name=""/>
+  </Step>
+</fmxmlsnippet>
+<!-- The <Field> element is optional. If not specified, then the current field is used if in focus. -->
+<!-- See https://help.claris.com/en/pro-help/content/clear.html -->

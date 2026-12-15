@@ -9,6 +9,15 @@ fm-object-clip-cli: read and manage the fm-object-clip history of FileMaker obje
 
 Usage: fm-object-clip-cli [--history DIR] [--json] COMMAND [ARGS]
 
+Write a FileMaker snippet:
+  steps [--category C] [--search TEXT]   list step names, ids and block pairs
+  skeleton CLASS                        start a snippet, for example skeleton XMSS > steps.xml
+  example-step NAME [--template]
+                              newest clean history example or built-in template, XML to stdout
+                              --template skips history. Source and template guidance go to stderr.
+  validate FILE.xml --class C check the snippet before add (exit 1 for errors)
+  add FILE.xml --class C      validate and save (see write commands below)
+
 Read commands:
   list [--folder NAME | --no-folder] [--active | --archived] [--class C] [--search TEXT] [--limit N]
                               active entries in app order by default; --archived selects the archive
@@ -31,7 +40,7 @@ Write commands:
                               add an entry from a file (same rules as a capture: the same class
                               and XML gives no new entry, it updates the name and the folder);
                               --order N supplies a positive sort hint within the folder
-                              XML2 with a portal child outside the first row stops, unless --force
+                              --force skips validation and the XML2 first-row portal check
   restore CLIP [--force]      put the entry on the clipboard, with its class (then Cmd+V in FileMaker);
                               the same portal check as add, unless --force
   rename ID NAME              give the entry a name; NAME "" gives the automatic title again
@@ -73,7 +82,7 @@ Options:
   CLIP            ID, --folder NAME NUMBER, or --no-folder NUMBER (1-based);
                   use --archived for a number in the archive view
   --history DIR   the history folder (default: \(HistoryStore.defaultFolder.path))
-  --json          JSON output (an entry, a list of entries, a folder, a list of folders, or
+  --json          JSON output (snippet commands, an entry, a list of entries, a folder, a list of folders, or
                   the counts of a backup command)
   C               one of \(FMClass.allCases.map(\.rawValue).joined(separator: ", "))
 
@@ -108,9 +117,9 @@ struct Arguments {
     var values: [String: String] = [:]
     var flags: Set<String> = []
 
-    static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--name", "--order"]
+    static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--category", "--name", "--order"]
     static let flagOptions: Set<String> = ["--json", "--no-folder", "--help", "-h", "--force", "--replace", "--active",
-                                           "--archived"]
+                                           "--archived", "--template"]
 
     init(_ raw: [String]) throws {
         var i = 0
@@ -270,6 +279,67 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
     if p[0] != "add", args.values["--order"] != nil { throw fail(.usage, "--order is only valid with add") }
     if args.flags.contains("--archived") && args.flags.contains("--active") { throw fail(.usage, "give --active or --archived, not both") }
     switch p[0] {
+    case "steps":
+        try need(args, 1, "steps [--category C] [--search TEXT]")
+        var steps = StepCatalog.all
+        if let category = args.values["--category"] {
+            steps = steps.filter { $0.category.caseInsensitiveCompare(category) == .orderedSame }
+        }
+        if let text = args.values["--search"] {
+            steps = steps.filter { $0.name.localizedCaseInsensitiveContains(text) }
+        }
+        if args.json {
+            printJSON(steps.map { step -> [String: Any] in
+                let block = step.blockPair.map { ["role": $0.role, "partners": $0.partners] as [String: Any] }
+                return ["id": step.id, "name": step.name, "category": step.category, "selfClosing": step.selfClosing,
+                        "blockPair": block as Any? ?? NSNull(), "fmMin": step.fmMin, "helpUrl": step.helpUrl as Any? ?? NSNull()]
+            })
+        } else {
+            for step in steps {
+                let block = step.blockPair.map { "\t\($0.role) → \($0.partners.joined(separator: ", "))" } ?? ""
+                print("\(step.id)\t\(step.name)\t\(step.category)\(block)")
+            }
+        }
+
+    case "skeleton":
+        try need(args, 2, "skeleton CLASS")
+        guard let cls = try parseClass(p[1]) else { throw fail(.usage, "skeleton needs a class") }
+        let xml = SnippetValidator.skeleton(cls)
+        if args.json { printJSON(["class": cls.rawValue, "xml": xml]) } else { print(xml) }
+
+    case "example-step":
+        try need(args, 2, "example-step NAME [--template]")
+        guard let step = StepCatalog.lookup(p[1]) else {
+            throw fail(.notFound, "no step \"\(p[1])\", run steps")
+        }
+        let example = args.flags.contains("--template") ? nil : try step.example(in: openStore(args))
+        let source = example?.source ?? StepCatalog.source
+        let xml = example?.xml ?? step.template.xml
+        let notes = example == nil ? step.template.notes : ""
+        if args.json {
+            printJSON(["source": source, "xml": xml, "notes": notes, "name": step.name])
+        } else {
+            print(xml)
+            FileHandle.standardError.write(Data("source: \(source)\n".utf8))
+            if !notes.isEmpty { FileHandle.standardError.write(Data("\(notes)\n".utf8)) }
+        }
+
+    case "validate":
+        try need(args, 2, "validate FILE.xml --class C")
+        guard let cls = try parseClass(args.values["--class"]) else { throw fail(.usage, "validate needs --class C") }
+        guard let data = FileManager.default.contents(atPath: p[1]) else { throw fail(.notFound, "cannot read the file \(p[1])") }
+        let findings = SnippetValidator.validate(data, cls: cls)
+        let errors = findings.filter { $0.level == "error" }.count
+        let warnings = findings.count - errors
+        if args.json {
+            let rows = try JSONSerialization.jsonObject(with: JSONEncoder().encode(findings))
+            printJSON(["errors": errors, "warnings": warnings, "findings": rows])
+        } else {
+            for finding in findings { FileHandle.standardError.write(Data("\(finding.line)\n".utf8)) }
+            print("\(count(errors, "error")), \(count(warnings, "warning"))")
+        }
+        if errors > 0 { exit(ExitCode.error.rawValue) }
+
     case "list", "find-name", "find-text":
         let filters = "[--folder NAME | --no-folder] [--active | --archived] [--class C]"
         let search: String?
@@ -357,6 +427,11 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         }
         guard let data = FileManager.default.contents(atPath: p[1]) else { throw fail(.notFound, "cannot read the file \(p[1])") }
         guard !data.isEmpty else { throw fail(.error, "the file \(p[1]) is empty") }
+        if !args.flags.contains("--force") {
+            let findings = SnippetValidator.validate(data, cls: cls)
+            for finding in findings { FileHandle.standardError.write(Data("\(finding.line)\n".utf8)) }
+            if findings.contains(where: { $0.level == "error" }) { throw fail(.error, "To add it anyway, add --force.") }
+        }
         try refuseBadPortals(cls, data, args)
         let store = try openStore(args)
         let e = try store.add(data, cls: cls, name: args.values["--name"], folder: args.values["--folder"],
