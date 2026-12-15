@@ -97,6 +97,24 @@ final class ContextMenuTests: XCTestCase {
         XCTAssertEqual(model.listSelection.count, 4)
     }
 
+    func testRenameReopensWithTheSavedNameAfterCancel() throws {
+        let model = makeModel()
+        let id = try XCTUnwrap(model.visibleIDs.first)
+        let name = try XCTUnwrap(store.entry(id: id)?.name)
+
+        model.contextRename(id)
+        XCTAssertEqual(model.promptText, name)
+        model.prompt = nil
+
+        model.startRename()
+        XCTAssertEqual(model.promptText, name)
+        model.promptText = "Unsaved edit"
+        model.prompt = nil
+
+        model.startRename()
+        XCTAssertEqual(model.promptText, name)
+    }
+
     func testCopyRenameSaveDoNothingForMany() {
         let model = makeModel()
         model.selectAll()

@@ -48,13 +48,10 @@ struct ContentView: View {
             if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
             mouseMonitor = nil
         }
-        .alert(model.prompt?.title ?? "", isPresented: Binding(get: { model.prompt != nil }, set: { if !$0 { model.prompt = nil } })) {
-            TextField("Name", text: $model.promptText)
-            Button(model.prompt?.button ?? "OK", action: model.finishPrompt)
-                .keyboardShortcut(.defaultAction)
-            Button("Cancel", role: .cancel) { model.prompt = nil }
-        } message: {
-            Text(model.prompt?.message ?? "")
+        .sheet(isPresented: Binding(get: { model.prompt != nil }, set: { if !$0 { model.prompt = nil } })) {
+            if let prompt = model.prompt {
+                NamePrompt(prompt: prompt)
+            }
         }
         .onChange(of: reduceMotion) { model.reduceMotion = $0 }
         .modifier(ChangeFeedback(trigger: model.changeTick))
@@ -383,6 +380,32 @@ struct ContentView: View {
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let date = parser.date(from: iso) else { return iso }
         return date.formatted(date: .abbreviated, time: .standard)
+    }
+}
+
+private struct NamePrompt: View {
+    @EnvironmentObject var model: AppModel
+    let prompt: AppModel.Prompt
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(prompt.title).font(.headline)
+            Text(prompt.message).fixedSize(horizontal: false, vertical: true)
+            TextField("Name", text: $model.promptText)
+                .focused($nameFocused)
+                .onSubmit(model.finishPrompt)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { model.prompt = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button(prompt.button, action: model.finishPrompt)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 360)
+        .onAppear { nameFocused = true }
     }
 }
 
