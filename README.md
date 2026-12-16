@@ -26,7 +26,7 @@ fm-object-clip keeps only FileMaker objects. It never keeps plain text, and no s
 3. Drag `FMObjectClip.app` to your `Applications` folder.
 4. Open the app.
 
-Later updates install from inside the app. Select **FMObjectClip > Check for Updates…**.
+Later updates install from inside the app. Select **fm-object-clip > Check for Updates…**.
 
 ### Build from the source code
 
