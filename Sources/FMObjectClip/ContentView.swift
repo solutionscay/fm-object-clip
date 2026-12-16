@@ -189,7 +189,7 @@ struct ContentView: View {
                     Text(model.showArchived
                          ? (model.isFiltering ? "No archived entries match." : "No archived folders or entries.\nTo archive, right-click a folder or an entry.")
                          : model.entries.isEmpty && model.folders.isEmpty
-                         ? "No FileMaker objects yet.\nCopy scripts, tables, fields or layout objects in FileMaker Pro."
+                         ? "No FileMaker objects yet.\nCopy scripts, script steps, tables, fields or layout objects in FileMaker Pro."
                          : "No entries match.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)

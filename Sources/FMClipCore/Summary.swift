@@ -6,6 +6,12 @@ public enum Summary {
         guard let doc = try? XMLDocument(data: data, options: []) else { return nil }
         let lines: [String]
         switch cls {
+        case .XMSC:
+            let scripts = Titles.scripts(doc)
+            lines = scripts.flatMap { script in
+                let header = scripts.count > 1 ? [Titles.attr(script, "name") ?? "?"] : []
+                return header + steps(script)
+            }
         case .XMSS: lines = steps(doc)
         case .XMTB: lines = tables(doc)
         case .XMFD: lines = Titles.nodes(doc, "//Field").map(field)
@@ -20,7 +26,7 @@ public enum Summary {
         let opens: Set = ["If", "Else If", "Else", "Loop", "Open Transaction"]
         let closes: Set = ["Else If", "Else", "End If", "End Loop", "Commit Transaction"]
         var depth = 0
-        return Titles.nodes(doc, "//Step").map { step in
+        return Titles.nodes(doc, ".//Step").map { step in
             let name = Titles.attr(step, "name") ?? "?"
             if closes.contains(name) { depth = max(0, depth - 1) }
             let indent = String(repeating: "    ", count: depth)

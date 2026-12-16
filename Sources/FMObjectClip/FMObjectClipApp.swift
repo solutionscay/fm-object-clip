@@ -116,6 +116,7 @@ struct ClipCommands: Commands {
             filterItem(FMClass.XMTB.label, .XMTB, "3")
             filterItem(FMClass.XMFD.label, .XMFD, "4")
             filterItem(FMClass.XML2.label, .XML2, "5")
+            filterItem(FMClass.XMSC.label, .XMSC, "6")
             Divider()
             Toggle("Show XML", isOn: $model.showXML)
                 .keyboardShortcut("x", modifiers: [.command, .option])

@@ -116,7 +116,7 @@ The wiki’s [Clipboard Format](https://github.com/solutionscay/fm-object-clip/w
 
 ## Clipboard capture
 
-The app checks the clipboard (`NSPasteboard.changeCount`) every 0.4 seconds, because macOS does not send an event when the clipboard changes. After a change, the app waits until two checks in a row read the same contents, or until 1.2 seconds have gone by. Then it captures the contents one time. So a copy is in the history 0.4 to 0.8 seconds after Cmd+C, when its contents do not change. If the clipboard changes again before the capture, the app drops the first contents and waits for the new ones. Contents with no FileMaker class (for example plain text) do not wait: at the first check, the app forgets the entry that **Copy Entry** or `restore` put on the clipboard. So the next FileMaker copy of that entry moves it to the top. Any program that puts one of the FileMaker classes (`XMSS`, `XMTB`, `XMFD` or `XML2`) on the clipboard is captured the same way as FileMaker Pro.
+The app checks the clipboard (`NSPasteboard.changeCount`) every 0.4 seconds, because macOS does not send an event when the clipboard changes. After a change, the app waits until two checks in a row read the same contents, or until 1.2 seconds have gone by. Then it captures the contents one time. So a copy is in the history 0.4 to 0.8 seconds after Cmd+C, when its contents do not change. If the clipboard changes again before the capture, the app drops the first contents and waits for the new ones. Contents with no FileMaker class (for example plain text) do not wait: at the first check, the app forgets the entry that **Copy Entry** or `restore` put on the clipboard. So the next FileMaker copy of that entry moves it to the top. Any program that puts one of the FileMaker classes (`XMSC`, `XMSS`, `XMTB`, `XMFD` or `XML2`) on the clipboard is captured the same way as FileMaker Pro.
 
 The classes, the pasteboard type names, the `FOPN` and `FOPF` classes for the name and the folder, and how a tool must write them are on the wiki page [Clipboard Format](https://github.com/solutionscay/fm-object-clip/wiki/Clipboard-Format). The history and backup file formats are on [History Files](https://github.com/solutionscay/fm-object-clip/wiki/History-Files).
 
@@ -142,6 +142,10 @@ Warnings do not stop `add`. The `--force` option skips validation and the portal
 Validation errors cover malformed XML, the wrong root or class content, and unbalanced If or Loop blocks.
 The catalog can omit new steps or list optional parameters as required. These differences produce warnings.
 The CLI does not evaluate calculations.
+
+For whole scripts, run `fm-object-clip-cli skeleton XMSC > script.xml`. Use `--class XMSC` with `validate`, `add` and `list`.
+The root must be `fmxmlsnippet` with type `FMObjectList`. Its children must be `Script` or `Group` elements.
+Only `XMSS` checks individual steps and blocks. Only `XML2` checks portals.
 For tables, fields and layout objects, use `XMTB`, `XMFD` and `XML2` respectively.
 
 ### Update the step templates

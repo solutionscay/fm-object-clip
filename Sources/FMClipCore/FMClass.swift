@@ -6,6 +6,7 @@ public enum FMClass: String, CaseIterable, Codable, Sendable {
     case XMTB  // tables
     case XMFD  // fields
     case XML2  // layout objects
+    case XMSC  // whole scripts
 
     /// "CorePasteboardFlavorType 0x" and the hex of the 4 ASCII letters, the type FileMaker Pro uses on macOS.
     public var pasteboardType: NSPasteboard.PasteboardType {
@@ -16,20 +17,28 @@ public enum FMClass: String, CaseIterable, Codable, Sendable {
     /// The name of the class in the window.
     public var label: String {
         switch self {
-        case .XMSS: return "Scripts"
+        case .XMSS: return "Script Steps"
+        case .XMSC: return "Scripts"
         case .XMTB: return "Tables"
         case .XMFD: return "Fields"
         case .XML2: return "Layout"
         }
     }
 
+    public var badgeLabel: String {
+        switch self {
+        case .XMSC: return "Script"
+        case .XMSS: return "Steps"
+        default: return label
+        }
+    }
+
     /// The objects of the class, for "Copy Script Steps" in the context menu of an entry.
     public var objectName: String {
         switch self {
-        case .XMSS: return "Script Steps"
-        case .XMTB: return "Tables"
-        case .XMFD: return "Fields"
+        case .XMSC: return "Script"
         case .XML2: return "Layout Objects"
+        default: return label
         }
     }
 }

@@ -7,6 +7,10 @@ public enum Titles {
         guard let doc = try? XMLDocument(data: data, options: []) else { return fallback }
         let title: String?
         switch cls {
+        case .XMSC:
+            let scripts = scripts(doc)
+            guard let first = scripts.first, let name = attr(first, "name"), !name.isEmpty else { return fallback }
+            title = scripts.count == 1 ? name : "\(name) + \(scripts.count - 1) more"
         case .XMSS:
             let steps = nodes(doc, "//Step")
             guard !steps.isEmpty else { return fallback }
@@ -61,6 +65,11 @@ public enum Titles {
 
     static func count(_ n: Int, _ noun: String) -> String {
         "\(n) \(noun)\(n == 1 ? "" : "s")"
+    }
+
+    /// Only script definitions, never references inside steps such as Perform Script.
+    static func scripts(_ doc: XMLNode) -> [XMLNode] {
+        nodes(doc, "/fmxmlsnippet//Script[not(ancestor::*[not(self::Group or self::fmxmlsnippet)])]")
     }
 
     static func nodes(_ node: XMLNode, _ xpath: String) -> [XMLNode] {

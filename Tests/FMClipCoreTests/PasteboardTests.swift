@@ -15,10 +15,11 @@ final class PasteboardTests: XCTestCase {
     }
 
     func testClassList() {
-        XCTAssertEqual(FMClass.allCases.map(\.rawValue), ["XMSS", "XMTB", "XMFD", "XML2"])
+        XCTAssertEqual(FMClass.allCases.map(\.rawValue), ["XMSS", "XMTB", "XMFD", "XML2", "XMSC"])
     }
 
     func testTypeNames() {
+        XCTAssertEqual(FMClass.XMSC.pasteboardType.rawValue, "CorePasteboardFlavorType 0x584D5343")
         XCTAssertEqual(FMClass.XMSS.pasteboardType.rawValue, "CorePasteboardFlavorType 0x584D5353")
         XCTAssertEqual(FMClass.XMTB.pasteboardType.rawValue, "CorePasteboardFlavorType 0x584D5442")
         XCTAssertEqual(FMClass.XMFD.pasteboardType.rawValue, "CorePasteboardFlavorType 0x584D4644")
