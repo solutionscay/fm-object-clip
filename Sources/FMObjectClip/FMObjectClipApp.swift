@@ -111,12 +111,10 @@ struct ClipCommands: Commands {
                 .keyboardShortcut("w")
         }
         CommandGroup(before: .toolbar) {
-            filterItem("All Types", nil, "1")
-            filterItem(FMClass.XMSS.label, .XMSS, "2")
-            filterItem(FMClass.XMTB.label, .XMTB, "3")
-            filterItem(FMClass.XMFD.label, .XMFD, "4")
-            filterItem(FMClass.XML2.label, .XML2, "5")
-            filterItem(FMClass.XMSC.label, .XMSC, "6")
+            ForEach(AppModel.filters.indices, id: \.self) { index in
+                let cls = AppModel.filters[index]
+                filterItem(cls?.label ?? "All Types", cls, KeyEquivalent(Character(String(index + 1))))
+            }
             Divider()
             Toggle("Show XML", isOn: $model.showXML)
                 .keyboardShortcut("x", modifiers: [.command, .option])

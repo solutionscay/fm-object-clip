@@ -50,7 +50,7 @@ Later updates install from inside the app. Select **FMObjectClip > Check for Upd
 4. Drag entries onto a folder or Uncategorized to move them. Drop above or below another entry to set their order. A drag includes all selected entries when it starts on a selected row. The app keeps 500 entries in no folder, and deletes the oldest when there are more.
 
 For whole scripts (`XMSC`), copy and paste in the Script Workspace script list. For script steps (`XMSS`), use the step editor.
-The sidebar badges are **Script** and **Steps**. Press Cmd+6 to show only whole scripts.
+The sidebar badges are **Script** and **Steps**. Choose **View > Scripts** (Cmd+2) to show both.
 
 ## Documentation
 

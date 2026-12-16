@@ -41,6 +41,20 @@ final class NameTests: XCTestCase {
         XCTAssertNil(try indexItems()[0]["name"])
     }
 
+    func testToolbarAndViewMenuFilters() throws {
+        XCTAssertEqual(AppModel.filters.map { $0?.label ?? "All" }, ["All", "Scripts", "Tables", "Fields", "Layout"])
+        let store = try HistoryStore(folder: folder)
+        for cls in FMClass.allCases { try store.add(Samples.data(for: cls), cls: cls) }
+        let model = AppModel(store: store, watch: false)
+        XCTAssertEqual(Set(store.entries.filter(model.matches).map(\.cls)), Set(FMClass.allCases))
+        model.filter = .XMSC
+        XCTAssertEqual(Set(model.filtered.map(\.cls)), [.XMSC, .XMSS])
+        for cls in [FMClass.XMTB, .XMFD, .XML2] {
+            model.filter = cls
+            XCTAssertEqual(model.filtered.map(\.cls), [cls])
+        }
+    }
+
     func testToolbarSearchMatchesOnlyTheDisplayedTitle() throws {
         let store = try HistoryStore(folder: folder)
         let clip = try store.add(Samples.data(for: .XMSS), cls: .XMSS)

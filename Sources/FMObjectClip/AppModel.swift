@@ -33,6 +33,8 @@ final class AppModel: ObservableObject {
     @Published var selectedFolder: String? { didSet { if selectedFolder != nil { selectedNoFolder = false } } }
     /// True when the user clicked the group row "No Folder" last.
     @Published var selectedNoFolder = false
+    /// Toolbar and View menu order. Scripts includes both whole scripts and script steps.
+    static let filters: [FMClass?] = [nil, .XMSC, .XMTB, .XMFD, .XML2]
     @Published var filter: FMClass? { didSet { dropHiddenSelection() } }
     @Published var search = "" { didSet { dropHiddenSelection() } }
     /// The selected entries (one or more). An entry selection clears the folder selection, so that only entry rows show
@@ -301,7 +303,7 @@ final class AppModel: ObservableObject {
     /// True if the entry matches the class filter and the search text. The search looks in the shown title only
     /// (`HistoryEntry.matchesName`), the same as `fm-object-clip-cli find-name`.
     func matches(_ e: HistoryEntry) -> Bool {
-        (filter == nil || e.cls == filter) && e.matchesName(search)
+        (filter == nil || e.cls == filter || (filter == .XMSC && e.cls == .XMSS)) && e.matchesName(search)
     }
 
     /// The rows of the list: folders with their entries, then the entries in no folder.
