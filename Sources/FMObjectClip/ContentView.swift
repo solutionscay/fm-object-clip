@@ -116,8 +116,7 @@ struct ContentView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Picker("Class", selection: $model.filter) {
-                    Text("All").tag(FMClass?.none)
-                    ForEach(FMClass.allCases, id: \.self) { Text($0.label).tag(FMClass?.some($0)) }
+                    ForEach(AppModel.filters, id: \.self) { Text($0?.label ?? "All").tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .help("Filter by class")

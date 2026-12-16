@@ -104,6 +104,8 @@ fm-object-clip-cli restore --folder Invoicing 2
 fm-object-clip-cli xml --no-folder 3
 ```
 
+The toolbar and View menu share one **Scripts** filter (Cmd+2) for whole scripts and script steps. The CLI filters them separately with `--class XMSC` and `--class XMSS`.
+
 CLI `list` follows the active app view by default. Pass `--archived` to list or address archived clips. Text listings append the folder number as the last tab-separated field. In JSON, `number` is the current place. Folder, class, search and limit filters preserve these numbers. With no folder selector, `show`, `xml` and `restore` take the entry ID as before.
 
 An agent can supply a sort hint with `add --order 10` or the `FOPO` clipboard class (pasteboard type `CorePasteboardFlavorType 0x464F504F`). Declare it alongside the FileMaker XML and optional `FOPN` name and `FOPF` folder. Encode a positive integer using UTF-8 ASCII digits. Leading zeros and surrounding whitespace are accepted. Capture ignores invalid or overflowing values. The CLI rejects them.
