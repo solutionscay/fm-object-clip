@@ -7,12 +7,22 @@ import Foundation
 enum Samples {
     static func data(for cls: FMClass) -> Data {
         switch cls {
+        case .XMSC: return Data(script.utf8)
         case .XMSS: return Data(steps.utf8)
         case .XMTB: return Data(tables.utf8)
         case .XMFD: return Data(fields.utf8)
         case .XML2: return Data(layout.utf8)
         }
     }
+
+    /// Shortened from petrowsky/agentic-fm, filemaker/custom_menu/Agentic-fm Menu-script.xml (e06f706).
+    static let script = #"""
+    <fmxmlsnippet type="FMObjectList">
+        <Script includeInMenu="False" SiriShortcutVisible="False" runFullAccess="False" id="271" name="Agentic-fm Menu">
+            <Step enable="True" id="89" name="# (comment)"/>
+        </Script>
+    </fmxmlsnippet>
+    """#
 
     /// 11 steps. Title: "# PURPOSE: count the contacts with no e-mail address (11 steps)".
     static let steps = #"""

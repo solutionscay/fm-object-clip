@@ -7,6 +7,7 @@ extension FMClass {
     var color: Color {
         switch self {
         case .XMSS: return .blue
+        case .XMSC: return Color(red: 0.12, green: 0.32, blue: 0.72)
         case .XMTB: return .purple
         case .XMFD: return .green
         case .XML2: return .orange
@@ -21,7 +22,7 @@ struct TypeBadge: View {
     var compact = false
 
     var body: some View {
-        Text(cls.label)
+        Text(compact ? cls.badgeLabel : cls.label)
             .font(compact ? .system(size: 10, weight: .semibold) : .caption.weight(.semibold))
             .foregroundStyle(cls.color)
             .lineLimit(1)

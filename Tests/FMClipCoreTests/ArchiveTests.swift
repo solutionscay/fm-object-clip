@@ -494,6 +494,6 @@ final class ArchiveTests: XCTestCase {
     }
 
     func testObjectNames() {
-        XCTAssertEqual(FMClass.allCases.map(\.objectName), ["Script Steps", "Tables", "Fields", "Layout Objects"])
+        XCTAssertEqual(FMClass.allCases.map(\.objectName), ["Script Steps", "Tables", "Fields", "Layout Objects", "Script"])
     }
 }

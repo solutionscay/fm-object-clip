@@ -33,6 +33,7 @@ public enum SnippetValidator {
     public static func skeleton(_ cls: FMClass) -> String {
         let body: String
         switch cls {
+        case .XMSC: body = #"<Script includeInMenu="False" runFullAccess="False" id="1" name="New Script"><Step enable="True" id="93" name="Beep"/></Script>"#
         case .XMSS: body = ##"<Step enable="True" id="89" name="# (comment)"><Text>replace me</Text></Step>"##
         case .XMTB: body = #"<BaseTable name="Table"><Field id="1" name="Field" dataType="Text" fieldType="Normal"/></BaseTable>"#
         case .XMFD: body = #"<Field id="1" name="Field" dataType="Text" fieldType="Normal"/>"#
@@ -55,21 +56,22 @@ public enum SnippetValidator {
         guard root.name == "fmxmlsnippet", Titles.attr(root, "type") == type else {
             return [Finding("S002", "expected <fmxmlsnippet type=\"\(type)\">")]
         }
-        let object: String
+        let objects: [String]
         switch cls {
-        case .XMSS: object = "Step"
-        case .XMTB: object = "BaseTable"
-        case .XMFD: object = "Field"
-        case .XML2: object = "Layout"
+        case .XMSC: objects = ["Script", "Group"]
+        case .XMSS: objects = ["Step"]
+        case .XMTB: objects = ["BaseTable"]
+        case .XMFD: objects = ["Field"]
+        case .XML2: objects = ["Layout"]
         }
         let children = Titles.nodes(root, "*")
         guard !children.isEmpty else { return [Finding("S010", "no objects in snippet")] }
-        if cls == .XMSS, children.contains(where: { $0.name == "Script" || $0.name == "ScriptCatalog" }) {
+        if cls == .XMSS, children.contains(where: { ["Script", "Group", "ScriptCatalog"].contains($0.name) }) {
             return [Finding("S003", "use Step elements without a whole script wrapper")]
         }
-        guard children.allSatisfy({ $0.name == object }), Titles.nodes(root, "text()[normalize-space()]").isEmpty,
+        guard children.allSatisfy({ objects.contains($0.name ?? "") }), Titles.nodes(root, "text()[normalize-space()]").isEmpty,
               cls != .XML2 || children.allSatisfy({ !Titles.nodes($0, "Object").isEmpty }) else {
-            return [Finding("S020", "\(cls.rawValue) requires \(object)" + (cls == .XML2 ? "/Object" : "") + " elements")]
+            return [Finding("S020", "\(cls.rawValue) requires \(objects.joined(separator: " or "))" + (cls == .XML2 ? "/Object" : "") + " elements")]
         }
         var findings: [Finding] = []
         if !Titles.nodes(doc, "//comment()").isEmpty {

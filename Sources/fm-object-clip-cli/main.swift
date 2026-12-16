@@ -11,7 +11,7 @@ Usage: fm-object-clip-cli [--history DIR] [--json] COMMAND [ARGS]
 
 Write a FileMaker snippet:
   steps [--category C] [--search TEXT]   list step names, ids and block pairs
-  skeleton CLASS                        start a snippet, for example skeleton XMSS > steps.xml
+  skeleton CLASS or skeleton --class C  start a snippet (XMSC for scripts, XMSS for script steps)
   example-step NAME [--template]
                               newest clean history example or built-in template, XML to stdout
                               --template skips history. Source and template guidance go to stderr.
@@ -302,8 +302,9 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         }
 
     case "skeleton":
-        try need(args, 2, "skeleton CLASS")
-        guard let cls = try parseClass(p[1]) else { throw fail(.usage, "skeleton needs a class") }
+        let option = args.values["--class"]
+        try need(args, option == nil ? 2 : 1, "skeleton CLASS or skeleton --class C")
+        guard let cls = try parseClass(option ?? p[1]) else { throw fail(.usage, "skeleton needs a class") }
         let xml = SnippetValidator.skeleton(cls)
         if args.json { printJSON(["class": cls.rawValue, "xml": xml]) } else { print(xml) }
 

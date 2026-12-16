@@ -2,7 +2,7 @@
 
 fm-object-clip is a clipboard history for FileMaker Pro objects on macOS.
 
-When you copy script steps, tables, fields or layout objects in FileMaker Pro, the app keeps a copy. You can give the copies names and sort them into folders. Later, you select a copy in the app, the app puts it on the clipboard again, and you paste it in FileMaker Pro with Cmd+V.
+When you copy scripts, script steps, tables, fields or layout objects in FileMaker Pro, the app keeps a copy. You can give the copies names and sort them into folders. Later, you select a copy in the app, the app puts it on the clipboard again, and you paste it in FileMaker Pro with Cmd+V.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-main-window-dark.png">
@@ -44,10 +44,13 @@ Later updates install from inside the app. Select **FMObjectClip > Check for Upd
 
 ## Quick start
 
-1. Keep the app open. In FileMaker Pro, copy script steps, tables, fields or layout objects (Cmd+C).
+1. Keep the app open. In FileMaker Pro, copy scripts, script steps, tables, fields or layout objects (Cmd+C).
 2. The copy shows in the app. Double-click it to put it on the clipboard again.
 3. In FileMaker Pro, press Cmd+V.
 4. Drag entries onto a folder or Uncategorized to move them. Drop above or below another entry to set their order. A drag includes all selected entries when it starts on a selected row. The app keeps 500 entries in no folder, and deletes the oldest when there are more.
+
+For whole scripts (`XMSC`), copy and paste in the Script Workspace script list. For script steps (`XMSS`), use the step editor.
+The sidebar badges are **Script** and **Steps**. Press Cmd+6 to show only whole scripts.
 
 ## Documentation
 

@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import FMClipCore
 
@@ -178,6 +179,57 @@ final class SnippetTests: XCTestCase {
         XCTAssertEqual(try runCLI(["add"] + args).0, 0)
         try store.reload()
         XCTAssertEqual(store.entries.count, 2)
+    }
+
+    func testWholeScripts() {
+        let single = Samples.data(for: .XMSC)
+        XCTAssertEqual(Titles.title(for: .XMSC, data: single, time: "T"), "Agentic-fm Menu")
+        XCTAssertEqual(Summary.summary(for: .XMSC, data: single), "#")
+
+        let first = #"<Script name="A"><Step name="Perform Script"><Script name="Ref"/></Step></Script>"#
+        let second = #"<Script name="B"><Step name="Beep" enable="False"/></Script>"#
+        for body in [first + second, "<Group>\(first)<Group>\(second)</Group></Group>"] {
+            let data = Data(SnippetValidator.wrap(body, cls: .XMSC).utf8)
+            XCTAssertTrue(SnippetValidator.validate(data, cls: .XMSC).isEmpty)
+            XCTAssertEqual(check(body).first?.rule, "S003")
+            XCTAssertEqual(Titles.title(for: .XMSC, data: data, time: "T"), "A + 1 more")
+            XCTAssertEqual(Summary.summary(for: .XMSC, data: data), "A\nPerform Script [ \"Ref\" … ]\nB\n// Beep")
+        }
+        for body in ["<Group/>", "<Script/>"] {
+            let data = Data(SnippetValidator.wrap(body, cls: .XMSC).utf8)
+            XCTAssertTrue(SnippetValidator.validate(data, cls: .XMSC).isEmpty)
+            XCTAssertEqual(Titles.title(for: .XMSC, data: data, time: "T"), "XMSC T")
+        }
+        for body in ["<Step/>", "<Script/><Step/>", "<Field/>"] {
+            let data = Data(SnippetValidator.wrap(body, cls: .XMSC).utf8)
+            XCTAssertEqual(Titles.title(for: .XMSC, data: data, time: "T"), "XMSC T")
+            XCTAssertEqual(SnippetValidator.validate(data, cls: .XMSC).first?.rule, "S020")
+        }
+    }
+
+    func testScriptRoundTrip() throws {
+        let store = try HistoryStore(folder: folder)
+        let input = folder.appendingPathComponent("script.xml")
+        let data = Samples.data(for: .XMSC)
+        try data.write(to: input)
+        let skeleton = try runCLI(["skeleton", "--class", "XMSC"])
+        XCTAssertEqual(skeleton.0, 0)
+        XCTAssertEqual(skeleton.1, try runCLI(["skeleton", "XMSC"]).1)
+        XCTAssertEqual(try runCLI(["validate", input.path, "--class", "XMSS"]).0, 1)
+        for command in ["validate", "add"] {
+            XCTAssertEqual(try runCLI([command, input.path, "--class", "XMSC"]).0, 0)
+        }
+        try store.reload()
+        let entry = try XCTUnwrap(store.entries.first)
+        let list = try runCLI(["list", "--class", "XMSC"]).1
+        XCTAssertTrue(String(decoding: list, as: UTF8.self).contains(entry.id))
+        XCTAssertEqual(try runCLI(["xml", entry.id]).1, data)
+
+        let board = NSPasteboard(name: .init("fm-object-clip-tests-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let watcher = ClipboardWatcher(pasteboard: board) { _ in }
+        XCTAssertNotNil(try store.copy(entry, to: board))
+        XCTAssertEqual(watcher.settle(), [FMObject(cls: .XMSC, data: data)])
     }
 
     private func runCLI(_ args: [String]) throws -> (Int32, Data) {
