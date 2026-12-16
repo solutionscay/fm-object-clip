@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// One FileMaker object on a pasteboard: its class, its data (UTF-8 XML), and optional entry metadata
 /// supplied by the tool that wrote the pasteboard.
@@ -36,8 +37,22 @@ public enum FMPasteboard {
         return number
     }
 
+    /// AppKit can advertise the legacy flavor but return its bytes only under the dynamic UTI.
+    private static func data(_ board: NSPasteboard, type: NSPasteboard.PasteboardType, code: String) -> Data? {
+        if let bytes = board.data(forType: type), !bytes.isEmpty { return bytes }
+        guard let types = board.types, types.contains(type) else { return nil }
+        for candidate in types where candidate.rawValue.hasPrefix("dyn.") {
+            guard let tags = UTType(candidate.rawValue)?.tags else { continue }
+            guard tags[UTTagClass(rawValue: "com.apple.ostype")]?.contains(code) == true ||
+                tags[UTTagClass(rawValue: "com.apple.nspboard-type")]?.contains(type.rawValue) == true else { continue }
+            if let bytes = board.data(forType: candidate), !bytes.isEmpty { return bytes }
+        }
+        return nil
+    }
+
     public static func readOrder(_ pasteboard: NSPasteboard = .general) -> Int? {
-        guard let data = pasteboard.data(forType: orderType), let text = String(data: data, encoding: .utf8) else { return nil }
+        guard let data = data(pasteboard, type: orderType, code: "FOPO"),
+              let text = String(data: data, encoding: .utf8) else { return nil }
         return parseOrder(text)
     }
 
@@ -47,19 +62,19 @@ public enum FMPasteboard {
         let folder = readFolder(pasteboard)
         let order = readOrder(pasteboard)
         return FMClass.allCases.compactMap { cls in
-            guard let data = pasteboard.data(forType: cls.pasteboardType), !data.isEmpty else { return nil }
+            guard let data = data(pasteboard, type: cls.pasteboardType, code: cls.rawValue) else { return nil }
             return FMObject(cls: cls, data: data, name: name, folder: folder, order: order)
         }
     }
 
     /// The name on the pasteboard (class `FOPN`), or nil if there is no name (see `cleanLabel`).
     public static func readName(_ pasteboard: NSPasteboard = .general) -> String? {
-        pasteboard.data(forType: nameType).flatMap(cleanLabel)
+        data(pasteboard, type: nameType, code: "FOPN").flatMap(cleanLabel)
     }
 
     /// The folder on the pasteboard (class `FOPF`), or nil if there is no folder (see `cleanLabel`).
     public static func readFolder(_ pasteboard: NSPasteboard = .general) -> String? {
-        pasteboard.data(forType: folderType).flatMap(cleanLabel)
+        data(pasteboard, type: folderType, code: "FOPF").flatMap(cleanLabel)
     }
 
     /// The maximum length of a name or a folder from the clipboard, in characters.

@@ -7,7 +7,7 @@ import AppKit
 /// The change count changes on `clearContents` and `declareTypes`, not on each `setData`. So a tool can still add data
 /// after the check sees the change. For this reason the watcher does not capture at once. It reads the contents (the
 /// FileMaker objects, `FOPN`, `FOPF` and `FOPO`) at each check, and it captures one time per change count:
-/// - when two checks in a row read the same contents, or
+/// - when two checks in a row read the same contents and a declared FileMaker object has data, or
 /// - when `maxWait` has gone by since the change, with the contents of that check.
 /// After the capture, the watcher does not read that change count again. Data that comes later is ignored.
 /// A new change count before the capture drops the contents that did not settle, and the wait starts again.
@@ -83,6 +83,7 @@ public final class ClipboardWatcher {
     @discardableResult
     public func poll() -> [FMObject] {
         let count = pasteboard.changeCount
+        guard count != lastChangeCount || pending != nil else { return [] }
         let contents = read()
         if count != lastChangeCount {
             lastChangeCount = count
@@ -92,7 +93,10 @@ public final class ClipboardWatcher {
             return []
         }
         guard var p = pending else { return [] }
-        guard contents == p.contents || now().timeIntervalSince(p.since) >= Self.maxWait else {
+        // Two empty reads can precede setData without a new change count.
+        let waitingForData = contents.objects.isEmpty &&
+            pasteboard.availableType(from: FMClass.allCases.map(\.pasteboardType)) != nil
+        guard (contents == p.contents && !waitingForData) || now().timeIntervalSince(p.since) >= Self.maxWait else {
             p.contents = contents
             pending = p
             return []
