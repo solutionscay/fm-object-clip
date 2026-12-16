@@ -68,6 +68,55 @@ final class CopyOrderTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 3)
     }
 
+    func testHiddenRestoreRewriteOnlyNotifiesOnRealRecapture() throws {
+        let entry = try addThree()[0]
+        let before = store.entries
+        let model = AppModel(store: store, watch: false)
+        model.filter = .XMFD
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, onOther: { [store] in store?.forgetRestore() },
+                                       onCapture: model.capture)
+        let count = try XCTUnwrap(store.copy(entry, to: pasteboard))
+        watcher.ignore(changeCount: count)
+        FMPasteboard.write(Self.pretty(1), as: .XMSS, to: pasteboard)
+        XCTAssertEqual(watcher.settle().count, 1)
+        XCTAssertEqual(store.entries, before)
+        XCTAssertNil(model.notice)
+
+        store.forgetRestore()
+        model.capture([FMObject(cls: .XMSS, data: Self.compact(1))])
+        XCTAssertEqual(store.entries.first?.id, entry.id)
+        XCTAssertEqual(model.noticeEntryID, entry.id)
+    }
+
+    func testShowFollowsExternalMoveBeforeWatcherReloads() throws {
+        try addThree()
+        let model = AppModel(store: store, watch: false)
+        model.expandedFolders.remove("Project Test")
+        model.filter = .XMFD
+        model.capture([FMObject(cls: .XMSS, data: Self.compact(4), folder: "Original")])
+        let id = try XCTUnwrap(model.noticeEntryID)
+        try HistoryStore(folder: folder).move(id: id, to: "Project Test")
+        model.showHiddenClip()
+        XCTAssertEqual(model.selected?.folder, "Project Test")
+        XCTAssertTrue(model.expandedFolders.contains("Project Test"))
+        model.reloadFromDisk()
+        XCTAssertEqual(model.selection, id)
+    }
+
+    func testShowDismissesExternalDeletionBeforeWatcherReloads() throws {
+        let model = AppModel(store: store, watch: false)
+        model.filter = .XMFD
+        model.search = "Invoice"
+        model.capture([FMObject(cls: .XMSS, data: Self.compact(4))])
+        let id = try XCTUnwrap(model.noticeEntryID)
+        try HistoryStore(folder: folder).delete(id: id)
+        model.showHiddenClip()
+        XCTAssertNil(model.notice)
+        XCTAssertNil(model.selection)
+        XCTAssertEqual(model.filter, .XMFD)
+        XCTAssertEqual(model.search, "Invoice")
+    }
+
     func testRestoreFromTheCLIKeepsTheTimeAndThePlace() throws {
         let three = try addThree()
         let before = store.entries

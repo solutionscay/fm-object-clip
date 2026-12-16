@@ -276,10 +276,11 @@ final class AppModel: ObservableObject {
 
     /// Reads the history again after a change on disk. The selection stays if its entry is still in the list.
     /// A folder that another process made starts expanded.
-    func reloadFromDisk() {
-        guard let store else { return }
+    @discardableResult
+    func reloadFromDisk() -> Bool {
+        guard let store else { return false }
         let before = Set(folders)
-        do { try store.reload() } catch { return }  // a half-written file can not occur (atomic writes); try at the next change
+        do { try store.reload() } catch { return false }  // a half-written file can not occur (atomic writes); try at the next change
         let generation = store.generation
         if generation != loadedGeneration {
             // The history was replaced (by this app or by the CLI). An Undo of an earlier change must not act on the
@@ -290,9 +291,10 @@ final class AppModel: ObservableObject {
         }
         let newSettings = store.settings
         if newSettings != settings { settings = newSettings }
-        guard store.entries != entries || store.folders != folders || store.archivedFolders != archivedFolders else { return }
+        guard store.entries != entries || store.folders != folders || store.archivedFolders != archivedFolders else { return true }
         refresh()
         expandNewFolders(since: before)
+        return true
     }
 
     /// True while a type filter or a search is active. Then the tree shows only the folders with a match, expanded.
@@ -368,8 +370,9 @@ final class AppModel: ObservableObject {
         defer { expandNewFolders(since: before) }
         for obj in objects {
             do {
-                let entry = try store.add(obj.data, cls: obj.cls, name: obj.name, folder: obj.folder, order: obj.order)
-                if isFiltering && !matches(entry) {
+                let (entry, recorded) = try store.addWithResult(obj.data, cls: obj.cls, name: obj.name,
+                                                                folder: obj.folder, order: obj.order)
+                if recorded && isFiltering && !matches(entry) {
                     showNotice("New clip hidden by filter", seconds: 6, entryID: entry.id)
                 }
                 // A copy from FileMaker Pro is kept as it is. If the portal check finds a problem, say so now,
@@ -887,7 +890,7 @@ final class AppModel: ObservableObject {
     func showHiddenClip() {
         guard let id = noticeEntryID else { return }
         clearNotice()
-        guard let entry = entries.first(where: { $0.id == id }) else { return }
+        guard reloadFromDisk(), let entry = store?.entry(id: id) else { return }
         filter = nil
         search = ""
         showArchived = isArchived(entry)
