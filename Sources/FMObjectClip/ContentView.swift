@@ -75,7 +75,7 @@ struct ContentView: View {
                         // A short note about the last action, for example "Moved to Uncategorized" after an unarchive.
                         ZStack {
                             if let notice = model.notice {
-                                NoticeView(text: notice)
+                                NoticeView(text: notice, onShow: model.noticeEntryID == nil ? nil : model.showHiddenClip)
                                     .padding(.bottom, 14)
                                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                             }
@@ -575,6 +575,11 @@ struct GroupRow: View {
     let expanded: Bool
     /// While a filter or a search is active, the group shows expanded and a click does not collapse it.
     let filtering: Bool
+    var canToggle: Bool { !filtering }
+    var disclosureHelp: String {
+        if !canToggle { return "Clear the filter or search to collapse folders" }
+        return expanded ? "Click to collapse" : "Click to expand"
+    }
     /// The first row of the list has less space above it.
     let first: Bool
     @State private var hover = false
@@ -595,6 +600,7 @@ struct GroupRow: View {
                 .foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
                 .frame(width: 12)
+                .opacity(canToggle ? 1 : 0)
             Image(systemName: folderIcon)
                 .foregroundStyle(folder == nil ? Color.secondary : Color.accentColor.opacity(0.85))
                 .frame(width: 18)
@@ -639,7 +645,7 @@ struct GroupRow: View {
             model.selection = nil
             if let folder { model.selectedFolder = folder } else { model.selectedFolder = nil; model.selectedNoFolder = true }
             model.focusList()
-            guard !filtering else { return }
+            guard canToggle else { return }
             if let folder { model.toggleFolder(folder) } else { model.noFolderExpanded.toggle() }
         }
         .contextMenu {
@@ -657,7 +663,7 @@ struct GroupRow: View {
         .onDrop(of: [.fmFolder, .plainText, .text], delegate: ListRowDropDelegate(
             model: model, feedback: feedback, row: .header(folder), middle: (first ? 0 : 10) + 14))
         .onDisappear { feedback.exit(.header(folder)) }
-        .help(expanded ? "Click to collapse" : "Click to expand")
+        .help(disclosureHelp)
     }
 }
 
@@ -731,17 +737,21 @@ struct ArchiveBanner: View {
 /// A short note at the bottom of the window, for example "Moved to Uncategorized" after an unarchive.
 struct NoticeView: View {
     let text: String
+    let onShow: (() -> Void)?
 
     var body: some View {
-        Label(text, systemImage: "tray.and.arrow.down")
-            .font(.callout.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.separator.opacity(0.6)))
-            .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-            .allowsHitTesting(false)
-            .accessibilityAddTraits(.updatesFrequently)
+        HStack {
+            Label(text, systemImage: "tray.and.arrow.down")
+            if let onShow { Button("Show", action: onShow).buttonStyle(.link) }
+        }
+        .font(.callout.weight(.medium))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.separator.opacity(0.6)))
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        .allowsHitTesting(onShow != nil)
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
