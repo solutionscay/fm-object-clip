@@ -7,7 +7,12 @@ extension FMClass {
     var color: Color {
         switch self {
         case .XMSS: return .blue
-        case .XMSC: return Color(red: 0.12, green: 0.32, blue: 0.72)
+        case .XMSC:
+            return Color(nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                    ? NSColor(srgbRed: 0.48, green: 0.76, blue: 1, alpha: 1)
+                    : NSColor(srgbRed: 0.12, green: 0.32, blue: 0.72, alpha: 1)
+            })
         case .XMTB: return .purple
         case .XMFD: return .green
         case .XML2: return .orange

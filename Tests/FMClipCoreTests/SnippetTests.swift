@@ -207,6 +207,15 @@ final class SnippetTests: XCTestCase {
         }
     }
 
+    func testOnlyWholeScriptsSkipCommentWarnings() {
+        for cls in FMClass.allCases {
+            let end = cls == .XMSC ? "</Script>" : "</fmxmlsnippet>"
+            let xml = SnippetValidator.skeleton(cls).replacingOccurrences(of: end, with: "<!-- note -->" + end)
+            let data = Data(xml.utf8)
+            XCTAssertEqual(SnippetValidator.validate(data, cls: cls).map(\.rule), cls == .XMSC ? [] : ["S011"])
+        }
+    }
+
     func testScriptRoundTrip() throws {
         let store = try HistoryStore(folder: folder)
         let input = folder.appendingPathComponent("script.xml")

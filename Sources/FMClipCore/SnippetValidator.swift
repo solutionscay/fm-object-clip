@@ -73,6 +73,7 @@ public enum SnippetValidator {
               cls != .XML2 || children.allSatisfy({ !Titles.nodes($0, "Object").isEmpty }) else {
             return [Finding("S020", "\(cls.rawValue) requires \(objects.joined(separator: " or "))" + (cls == .XML2 ? "/Object" : "") + " elements")]
         }
+        if cls == .XMSC { return [] }
         var findings: [Finding] = []
         if !Titles.nodes(doc, "//comment()").isEmpty {
             findings.append(Finding("S011", "FileMaker drops XML comments on paste", warning: true))
