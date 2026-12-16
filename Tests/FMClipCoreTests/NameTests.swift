@@ -55,6 +55,48 @@ final class NameTests: XCTestCase {
         }
     }
 
+    func testFolderDisclosureWhileFiltering() throws {
+        let model = AppModel(store: try HistoryStore(folder: folder), watch: false)
+        func row() -> GroupRow {
+            GroupRow(folder: "Work", count: 1, expanded: true, filtering: model.isFiltering, first: true)
+        }
+        let hint = "Clear the filter or search to collapse folders"
+        model.filter = .XMSC
+        XCTAssertFalse(row().canToggle)
+        XCTAssertEqual(row().disclosureHelp, hint)
+        model.filter = nil
+        model.search = "Invoice"
+        XCTAssertFalse(row().canToggle)
+        XCTAssertEqual(row().disclosureHelp, hint)
+        model.search = ""
+        XCTAssertTrue(row().canToggle)
+        XCTAssertEqual(row().disclosureHelp, "Click to collapse")
+    }
+
+    func testShowHiddenCapture() throws {
+        let model = AppModel(store: try HistoryStore(folder: folder), watch: false)
+        model.filter = .XMSC
+        model.capture([FMObject(cls: .XMSS, data: Samples.data(for: .XMSS))])
+        XCTAssertNil(model.notice)
+        model.capture([FMObject(cls: .XML2, data: Samples.data(for: .XML2))])
+        XCTAssertEqual(model.notice, "New clip hidden by filter")
+        XCTAssertEqual(model.noticeEntryID, model.entries.first?.id)
+
+        model.search = "Invoice"
+        model.capture([FMObject(cls: .XMSC, data: Samples.data(for: .XMSC), name: "Print", folder: "Work")])
+        let id = try XCTUnwrap(model.entries.first?.id)
+        XCTAssertEqual(model.noticeEntryID, id)
+        XCTAssertFalse(model.visibleIDs.contains(id))
+        model.expandedFolders.remove("Work")
+        model.showHiddenClip()
+        XCTAssertNil(model.filter)
+        XCTAssertEqual(model.search, "")
+        XCTAssertTrue(model.visibleIDs.contains(id))
+        XCTAssertEqual(model.selection, id)
+        XCTAssertNil(model.notice)
+        XCTAssertNil(model.noticeEntryID)
+    }
+
     func testToolbarSearchMatchesOnlyTheDisplayedTitle() throws {
         let store = try HistoryStore(folder: folder)
         let clip = try store.add(Samples.data(for: .XMSS), cls: .XMSS)

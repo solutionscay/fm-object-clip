@@ -231,6 +231,12 @@ public final class HistoryStore {
     @discardableResult
     public func add(_ data: Data, cls: FMClass, name: String? = nil, folder: String? = nil,
                     order: Int? = nil, source: String = "clipboard", now: Date = Date()) throws -> HistoryEntry {
+        try addWithResult(data, cls: cls, name: name, folder: folder, order: order, source: source, now: now).entry
+    }
+
+    /// A restore rewrite returns the existing entry without recording a capture.
+    package func addWithResult(_ data: Data, cls: FMClass, name: String?, folder: String?, order: Int?,
+                               source: String = "clipboard", now: Date = Date()) throws -> (entry: HistoryEntry, recorded: Bool) {
         try withLock {
             let time = Self.isoTime(now)
             let hash = Self.sha256(data)
@@ -244,7 +250,7 @@ public final class HistoryStore {
                let i = duplicateIndex(cls: cls, sha256: hash, canonical: key) {
                 // The clipboard still holds an entry that the app or the CLI put there (Copy Entry, restore).
                 // FileMaker Pro writes it again, for example when you paste. The entry keeps its time and its place.
-                return entries[i]
+                return (entries[i], false)
             }
             if source == "clipboard" { forgetRestore() }  // other contents are on the clipboard now
             let folder = try folderName.map(makeFolderUnlocked)
@@ -260,7 +266,7 @@ public final class HistoryStore {
                 entries.insert(entry, at: 0)
                 trimToLimit()
                 try saveIndex()
-                return entry
+                return (entry, true)
             }
             try unarchiveFolderUnlocked(folder)
             let entry = HistoryEntry(id: Self.makeID(now), cls: cls, time: time,
@@ -270,7 +276,7 @@ public final class HistoryStore {
             entries.insert(entry, at: 0)
             trimToLimit()
             try saveIndex()
-            return entry
+            return (entry, true)
         }
     }
 
