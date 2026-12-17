@@ -60,7 +60,7 @@ public struct ClipSettings: Codable, Equatable, Sendable {
 
     // MARK: - Keys of the CLI
 
-    /// The keys of `fm-object-clip-cli settings set KEY VALUE`, in the order of the output.
+    /// The keys of `fmclip settings set KEY VALUE`, in the order of the output.
     public static let keys = ["appearance", "uncategorized-name", "uncategorized-limit"]
 
     public enum SettingError: Error, LocalizedError, Equatable {

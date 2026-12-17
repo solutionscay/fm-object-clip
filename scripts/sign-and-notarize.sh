@@ -36,11 +36,11 @@ else
     sign "$framework/Versions/B/Updater.app"
     sign "$framework"
   fi
-  sign --identifier com.solutionscay.fm-object-clip.cli "$app/Contents/MacOS/fm-object-clip-cli"
+  sign --identifier com.solutionscay.fm-object-clip.cli "$app/Contents/MacOS/fmclip"
   sign "$app/Contents/MacOS/FMObjectClip"
   sign "$app"
   # The copy in build/bin/ gets the same signed binary.
-  cp "$app/Contents/MacOS/fm-object-clip-cli" build/bin/fm-object-clip-cli
+  cp "$app/Contents/MacOS/fmclip" build/bin/fmclip
 fi
 
 rm -f "$zip"
@@ -67,6 +67,6 @@ elif [ -n "$identity" ]; then
   echo "warning: APPLE_ID, APPLE_PASSWORD or APPLE_TEAM_ID is not set. The app is signed but not notarized." >&2
 fi
 
-# The ad hoc app of make-app.sh does not pass a strict check (its resources are not sealed), so check only a signed app.
-[ -z "$identity" ] || codesign --verify --strict --deep -vv "$app"
+codesign --verify --strict --deep -vv "$app"
+scripts/test-cli-alias.sh
 echo "zip: ${PWD}/$zip"

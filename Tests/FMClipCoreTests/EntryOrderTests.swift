@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import FMClipCore
 @testable import FMObjectClip
-@testable import fm_object_clip_cli
+@testable import fmclip
 
 final class EntryOrderTests: XCTestCase {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -105,7 +105,7 @@ final class EntryOrderTests: XCTestCase {
     private func runCLI(_ args: [String]) throws -> (Int32, Data) {
         let process = Process()
         process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-            .appendingPathComponent("fm-object-clip-cli")
+            .appendingPathComponent("fmclip")
         process.arguments = ["--history", folder.path] + args
         let output = Pipe()
         process.standardOutput = output
@@ -189,7 +189,7 @@ final class EntryOrderTests: XCTestCase {
         XCTAssertEqual((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String, a.id)
         XCTAssertEqual(try runCLI(["show", "--folder", "Invoicing", "3"]).0, 3)
         XCTAssertEqual(try runCLI(["show", "--no-folder", "0"]).0, 2)
-        try fm_object_clip_cli.run(Arguments(["--history", folder.path, "restore", "--folder", "Invoicing", "2"]),
+        try fmclip.run(Arguments(["--history", folder.path, "restore", "--folder", "Invoicing", "2"]),
                                    pasteboard: board)
         XCTAssertEqual(FMPasteboard.read(board), [FMObject(cls: a.cls, data: try store.data(for: a))])
         XCTAssertEqual(try runCLI(["xml", "--archived", "--folder", "Invoicing", "1"]).1, try store.data(for: old))

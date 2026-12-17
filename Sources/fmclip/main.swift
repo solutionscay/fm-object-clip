@@ -1,13 +1,13 @@
 import AppKit
 import FMClipCore
 
-// fm-object-clip-cli: read and manage the fm-object-clip history. Safe while the app runs: each change locks the
+// fmclip: read and manage the fm-object-clip history. Safe while the app runs: each change locks the
 // history and reads the latest files first, and the app reloads when the files change.
 
 let usage = """
-fm-object-clip-cli: read and manage the fm-object-clip history of FileMaker objects.
+fmclip: read and manage the fm-object-clip history of FileMaker objects.
 
-Usage: fm-object-clip-cli [--history DIR] [--json] COMMAND [ARGS]
+Usage: fmclip [--history DIR] [--json] COMMAND [ARGS]
 
 Write a FileMaker snippet:
   steps [--category C] [--search TEXT]   list step names, ids and block pairs
@@ -229,7 +229,7 @@ func parseClass(_ value: String?) throws -> FMClass? {
 }
 
 func need(_ args: Arguments, _ count: Int, _ form: String) throws {
-    guard args.positional.count == count else { throw fail(.usage, "usage: fm-object-clip-cli \(form)") }
+    guard args.positional.count == count else { throw fail(.usage, "usage: fmclip \(form)") }
 }
 
 /// Use the expanded tree for both listing and lookup, including its folder order and archive rules.
@@ -464,7 +464,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         if args.json { printJSON(entryJSON(e, store)) } else { print(line(e)) }
 
     case "delete":
-        guard p.count >= 2 else { throw fail(.usage, "usage: fm-object-clip-cli delete ID [ID ...]") }
+        guard p.count >= 2 else { throw fail(.usage, "usage: fmclip delete ID [ID ...]") }
         let store = try openStore(args)
         let ids = Array(p.dropFirst())
         let missing = ids.filter { store.entry(id: $0) == nil }
@@ -475,7 +475,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         if args.json { printJSON(before) } else { gone.forEach { print("deleted\t\(line($0))") } }
 
     case "archive", "unarchive":
-        guard p.count >= 2 else { throw fail(.usage, "usage: fm-object-clip-cli \(p[0]) ID [ID ...]") }
+        guard p.count >= 2 else { throw fail(.usage, "usage: fmclip \(p[0]) ID [ID ...]") }
         let store = try openStore(args)
         let ids = Array(p.dropFirst())
         let missing = ids.filter { store.entry(id: $0) == nil }
@@ -506,7 +506,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         }
 
     case "folder":
-        guard p.count >= 2 else { throw fail(.usage, "usage: fm-object-clip-cli folder new NAME | rename OLD NEW | delete NAME | move NAME POSITION | archive NAME | unarchive NAME") }
+        guard p.count >= 2 else { throw fail(.usage, "usage: fmclip folder new NAME | rename OLD NEW | delete NAME | move NAME POSITION | archive NAME | unarchive NAME") }
         let store = try openStore(args)
         do {
             switch p[1] {
@@ -617,7 +617,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         RunLoop.main.run()
 
     default:
-        throw fail(.usage, "unknown command \(p[0]); run fm-object-clip-cli help")
+        throw fail(.usage, "unknown command \(p[0]); run fmclip help")
     }
 }
 
@@ -628,7 +628,7 @@ func runSettings(_ args: Arguments) throws {
         printSettings(try openStore(args).settings, json: args.json)
         return
     }
-    guard p.count == 4, p[1] == "set" else { throw fail(.usage, "usage: fm-object-clip-cli settings [set KEY VALUE]") }
+    guard p.count == 4, p[1] == "set" else { throw fail(.usage, "usage: fmclip settings [set KEY VALUE]") }
     var check = ClipSettings()
     do { try check.set(p[2], to: p[3]) } catch { throw fail(.usage, error.localizedDescription) }  // before the store opens
     let store = try openStore(args)
@@ -657,6 +657,11 @@ func printSettings(_ s: ClipSettings, json: Bool) {
     if json { printJSON(settingsJSON(s)) } else {
         for key in ClipSettings.keys { print("\(key)\t\(s.value(of: key) ?? "")") }
     }
+}
+
+if (CommandLine.arguments[0] as NSString).lastPathComponent == "fm-object-clip-cli" {
+    let warning = "fm-object-clip-cli is now fmclip; the old name will be removed in a later release.\n"
+    FileHandle.standardError.write(Data(warning.utf8))
 }
 
 do {

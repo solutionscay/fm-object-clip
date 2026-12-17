@@ -54,6 +54,10 @@ The sidebar badges are **Script** and **Steps**. Choose **View > Scripts** (Cmd+
 
 ## Documentation
 
+For command-line help, run `/Applications/FMObjectClip.app/Contents/MacOS/fmclip --help`.
+
+The old name `fm-object-clip-cli` remains available as an alias for existing scripts. It prints a warning to stderr and will be removed in a later release.
+
 The full guide is in the [wiki](https://github.com/solutionscay/fm-object-clip/wiki):
 
 - [Usage guide](https://github.com/solutionscay/fm-object-clip/wiki/Usage-Guide) · [Folders](https://github.com/solutionscay/fm-object-clip/wiki/Folders) · [Find and Show XML](https://github.com/solutionscay/fm-object-clip/wiki/Find-and-Show-XML)

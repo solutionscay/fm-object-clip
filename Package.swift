@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [
         .library(name: "FMClipCore", targets: ["FMClipCore"]),
-        .executable(name: "fm-object-clip-cli", targets: ["fm-object-clip-cli"]),
+        .executable(name: "fmclip", targets: ["fmclip"]),
         .executable(name: "FMObjectClip", targets: ["FMObjectClip"]),
     ],
     dependencies: [
@@ -15,12 +15,12 @@ let package = Package(
     ],
     targets: [
         .target(name: "FMClipCore"),
-        .executableTarget(name: "fm-object-clip-cli", dependencies: ["FMClipCore"]),
+        .executableTarget(name: "fmclip", dependencies: ["FMClipCore"]),
         .executableTarget(name: "FMObjectClip", dependencies: [
             "FMClipCore",
             .product(name: "Sparkle", package: "Sparkle"),
         ]),
         // The tests read Fixtures/ by path (#filePath), so it is not a resource.
-        .testTarget(name: "FMClipCoreTests", dependencies: ["FMClipCore", "FMObjectClip", "fm-object-clip-cli"], exclude: ["Fixtures"]),
+        .testTarget(name: "FMClipCoreTests", dependencies: ["FMClipCore", "FMObjectClip", "fmclip"], exclude: ["Fixtures"]),
     ]
 )

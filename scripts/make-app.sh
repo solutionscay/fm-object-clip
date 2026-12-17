@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds the release binaries and wraps them in an app bundle with an ad hoc signature: build/FMObjectClip.app
-# The command-line tool goes into the bundle (Contents/MacOS/fm-object-clip-cli) and into build/bin/.
+# The command-line tool goes into the bundle (Contents/MacOS/fmclip) and into build/bin/.
 # Usage: scripts/make-app.sh   (from any folder). VERSION=1.2 scripts/make-app.sh sets the version in Info.plist.
 # Sparkle.framework (the in-app updater) goes into Contents/Frameworks. Info.plist gets the update feed and the
 # public EdDSA key: SPARKLE_FEED_URL and SPARKLE_PUBLIC_ED_KEY change them, for example for a test feed.
@@ -13,7 +13,7 @@ feed=${SPARKLE_FEED_URL:-https://github.com/solutionscay/fm-object-clip/releases
 public_key=${SPARKLE_PUBLIC_ED_KEY:-02+7afjCfHG9Go06D5dhUGHKe3artSIxNNnrliApe5g=}
 [ -f Resources/AppIcon.icns ] || scripts/make-icon.sh
 swift build -c release --product FMObjectClip
-swift build -c release --product fm-object-clip-cli
+swift build -c release --product fmclip
 bin=$(swift build -c release --show-bin-path)
 app=build/FMObjectClip.app
 rm -rf "$app"
@@ -33,7 +33,6 @@ fi
 # because Apple silicon runs only signed code. The bundle has no Developer ID signature.
 sdk=$(xcrun --sdk macosx --show-sdk-version)
 vtool -set-build-version macos 13.0 "$sdk" -replace -output "$app/Contents/MacOS/FMObjectClip" "$app/Contents/MacOS/FMObjectClip"
-codesign --force --sign - "$app/Contents/MacOS/FMObjectClip"
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -70,9 +69,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 # The command-line tool: in the bundle and in build/bin/.
-cp "$bin/fm-object-clip-cli" "$app/Contents/MacOS/fm-object-clip-cli"
+cp "$bin/fmclip" "$app/Contents/MacOS/fmclip"
+ln -s fmclip "$app/Contents/MacOS/fm-object-clip-cli"
+codesign --force --sign - "$app/Contents/MacOS/fmclip"
+codesign --force --sign - "$app"
 mkdir -p build/bin
-cp "$bin/fm-object-clip-cli" build/bin/fm-object-clip-cli
+cp "$bin/fmclip" build/bin/fmclip
+ln -sf fmclip build/bin/fm-object-clip-cli
 echo "app: ${PWD}/$app"
-echo "cli: ${PWD}/build/bin/fm-object-clip-cli"
-echo "cli: ${PWD}/$app/Contents/MacOS/fm-object-clip-cli"
+echo "cli: ${PWD}/build/bin/fmclip"
+echo "cli: ${PWD}/$app/Contents/MacOS/fmclip"
