@@ -376,29 +376,34 @@ public final class HistoryStore {
     /// The XML file does not change.
     @discardableResult
     public func rename(id: String, to name: String?) throws -> HistoryEntry? {
-        try withLock {
+        let title = Self.cleanName(name)
+        return try withLock {
             guard let i = entries.firstIndex(where: { $0.id == id }) else { return nil }
-            entries[i].name = Self.cleanName(name)
+            entries[i].name = title
             try saveIndex()
             return entries[i]
         }
     }
 
     private static func cleanFile(_ name: String?) -> String? {
-        guard let name, let clean = FMPasteboard.cleanLabel(Data(name.utf8)) else { return nil }
-        return clean.lowercased().hasSuffix(".fmp12") ? cleanName(String(clean.dropLast(6))) : clean
+        name.flatMap { FMPasteboard.cleanLabel($0, removingSuffix: ".fmp12") }
     }
 
-    /// Commit both fields of Edit Info in one index write. Bulk edits preserve each clip's name.
+    /// An empty file clears it. For a single clip, nil clipName preserves the name and "" clears it.
     @discardableResult
     public func setFileName(ids: Set<String>, name: String?, clipName: String? = nil) throws -> HistoryEntry? {
-        try withLock {
-            let file = Self.cleanFile(name)
+        guard !ids.isEmpty else { return nil }
+        let file = Self.cleanFile(name)
+        let title = Self.cleanName(clipName)
+        return try withLock {
+            var remaining = ids
             var updated: HistoryEntry?
-            for i in entries.indices where ids.contains(entries[i].id) {
+            for i in entries.indices {
+                guard remaining.remove(entries[i].id) != nil else { continue }
                 entries[i].fmFile = file
-                if let clipName, ids.count == 1 { entries[i].name = Self.cleanName(clipName) }
+                if clipName != nil, ids.count == 1 { entries[i].name = title }
                 updated = entries[i]
+                if remaining.isEmpty { break }
             }
             if updated != nil { try saveIndex() }
             return updated

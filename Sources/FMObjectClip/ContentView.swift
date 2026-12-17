@@ -255,12 +255,21 @@ struct ContentView: View {
                 Divider()
                 Button("Edit Info…") { model.contextRename(entry.id) }.disabled(many)
                 Menu("FileMaker File") {
-                    ForEach(model.fileNames.prefix(10), id: \.self) { file in
-                        Button(file) { model.contextFile(entry.id, name: file) }
+                    let recent = model.menuFiles(for: entry)
+                    if !recent.isEmpty {
+                        ForEach(recent, id: \.self) { file in
+                            Button { model.contextFile(entry.id, name: file) } label: {
+                                if file == entry.fmFile { Label(file, systemImage: "checkmark") }
+                                else { Text(file) }
+                            }
+                        }
+                        Divider()
                     }
-                    Divider()
                     Button("Other…") { model.otherFile(entry.id) }
-                    Button("None") { model.contextFile(entry.id, name: nil) }
+                    Button { model.contextFile(entry.id, name: nil) } label: {
+                        if entry.fmFile == nil { Label("None", systemImage: "checkmark") }
+                        else { Text("None") }
+                    }
                 }
                 MoveToFolderMenu(entry: entry)
                 Button("Save As…") { model.contextSave(entry.id) }.disabled(many)
@@ -405,10 +414,10 @@ private struct NamePrompt: View {
     @FocusState private var nameFocused: Bool
 
     private var fileField: some View {
-        VStack(alignment: .leading) {
-            Text("FileMaker file")
+        VStack(alignment: .leading, spacing: 4) {
+            Text("FileMaker file").font(.callout).foregroundStyle(.secondary)
             HStack {
-                TextField("FileMaker file", text: $model.promptFile).onSubmit(model.finishPrompt)
+                TextField("None", text: $model.promptFile).onSubmit(model.finishPrompt)
                 Menu {
                     ForEach(model.fileNames, id: \.self) { file in
                         Button(file) { model.promptFile = file }
@@ -421,16 +430,18 @@ private struct NamePrompt: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(prompt.title).font(.headline)
             Text(prompt.message).fixedSize(horizontal: false, vertical: true)
             if case .files = prompt {
                 fileField
             } else {
-                if case .renameEntry = prompt { Text("Name") }
-                TextField("Name", text: $model.promptText)
-                    .focused($nameFocused)
-                    .onSubmit(model.finishPrompt)
+                VStack(alignment: .leading, spacing: 4) {
+                    if case .renameEntry = prompt { Text("Name").font(.callout).foregroundStyle(.secondary) }
+                    TextField("Name", text: $model.promptText)
+                        .focused($nameFocused)
+                        .onSubmit(model.finishPrompt)
+                }
                 if case .renameEntry = prompt { fileField }
             }
             HStack {
@@ -577,7 +588,7 @@ struct EntryRow: View {
         .background(RowBackground(selected: selected, hover: hover, cornerRadius: 7))
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .padding(.leading, indented ? Self.indent : 0)
-        .padding(.bottom, 1)
+        .padding(.vertical, 1)
         .background(alignment: .leading) {
             if indented {
                 Rectangle()
@@ -587,7 +598,7 @@ struct EntryRow: View {
             }
         }
         .onDrop(of: [.plainText, .text], delegate: ListRowDropDelegate(
-            model: model, feedback: feedback, row: .clip(entry.id), middle: (Self.height + 1) / 2))
+            model: model, feedback: feedback, row: .clip(entry.id), middle: (Self.height + 2) / 2))
         .overlay {
             InsertionLine(edge: feedback.target?.row == .clip(entry.id) ? feedback.target?.edge : nil)
                 .padding(.leading, (indented ? Self.indent : 0) + 8)
@@ -630,7 +641,7 @@ struct GroupRow: View {
     private var folderIcon: String {
         guard folder != nil else { return model.showArchived ? "archivebox" : "tray" }
         if archived { return expanded ? "archivebox.fill" : "archivebox" }
-        return "folder.fill"
+        return expanded ? "folder.fill" : "folder"
     }
 
     var body: some View {

@@ -32,6 +32,36 @@ final class ContextMenuTests: XCTestCase {
         return model
     }
 
+    func testEditInfoPreservesConcurrentChangesAndAllowsExplicitClears() throws {
+        let model = makeModel()
+        let id = try XCTUnwrap(model.visibleIDs.first)
+        model.click(id, modifiers: [])
+        model.contextFile(id, name: "Before")
+        let other = try HistoryStore(folder: folder)
+
+        model.startRename()
+        try other.setFileName(ids: [id], name: "CLI update")
+        XCTAssertTrue(model.reloadFromDisk())
+        model.promptText = ""
+        model.finishPrompt()
+        XCTAssertNil(store.entry(id: id)?.name)
+        XCTAssertEqual(store.entry(id: id)?.fmFile, "CLI update")
+
+        model.startRename()
+        try other.rename(id: id, to: "External name")
+        model.promptFile = ""
+        model.finishPrompt()
+        XCTAssertNil(store.entry(id: id)?.fmFile)
+        XCTAssertEqual(store.entry(id: id)?.name, "External name")
+
+        model.startRename()
+        try other.setFileName(ids: [id], name: "New file", clipName: "New name")
+        model.finishPrompt()
+        let disk = try HistoryStore(folder: folder)
+        XCTAssertEqual(disk.entry(id: id)?.fmFile, "New file")
+        XCTAssertEqual(disk.entry(id: id)?.name, "New name")
+    }
+
     func testFileMenuAndOtherPreserveSelectionAndNames() throws {
         let model = makeModel()
         model.selectAll()

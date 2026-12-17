@@ -103,6 +103,29 @@ final class SearchCommandTests: XCTestCase {
         XCTAssertEqual(saved.entry(id: step.id)?.displayTitle, step.title)
     }
 
+    func testFileExtensionIsRemovedBeforeTruncation() throws {
+        let (store, step, _) = try makeStore()
+        let stem = String(repeating: "A", count: 196)
+        let entry = try store.setFileName(ids: [step.id], name: " \(stem).FmP12\t")
+        XCTAssertEqual(entry?.fmFile, stem)
+        let long = String(repeating: "B", count: 210)
+        XCTAssertEqual(try store.setFileName(ids: [step.id], name: long)?.fmFile, String(long.prefix(200)))
+    }
+
+    func testCLIShowTextAndLiteralFileNames() throws {
+        let (_, step, _) = try makeStore()
+        let (status, before) = try runCLI(["show", step.id])
+        XCTAssertEqual(status, 0)
+        XCTAssertFalse(String(decoding: before, as: UTF8.self).contains("fmFile:"))
+        for name in ["-Inventory", "--help", "--"] {
+            XCTAssertEqual(try runCLI(["set-file", step.id, "--", name]).0, 0)
+            let json = try runCLI(["show", step.id, "--json"]).1
+            let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+            XCTAssertEqual(fields["fmFile"] as? String, name)
+            XCTAssertEqual(try runCLI(["show", step.id]).1, before)
+        }
+    }
+
     func testCLIFileMetadata() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let xml = folder.appendingPathComponent("steps.xml")

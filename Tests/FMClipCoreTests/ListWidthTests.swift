@@ -10,7 +10,7 @@ final class ListWidthTests: XCTestCase {
         XCTAssertEqual(ListWidth.limit(in: 1001), 600)
         XCTAssertEqual(ListWidth.limit(in: 2000), 600)
         // Narrower than the list minimum plus the detail minimum: the list keeps its minimum.
-        XCTAssertEqual(ListWidth.limit(in: 500), 320)
+        XCTAssertEqual(ListWidth.limit(in: 500), 340)
     }
 
     func testFractionalWindowWidthDoesNotOverflow() {
@@ -26,7 +26,7 @@ final class ListWidthTests: XCTestCase {
     func testShownClampsAfterRounding() {
         XCTAssertEqual(ListWidth.shown(450.4, in: 1200), 450)
         XCTAssertEqual(ListWidth.shown(450.6, in: 1200), 451)
-        XCTAssertEqual(ListWidth.shown(100, in: 1200), 320)
+        XCTAssertEqual(ListWidth.shown(100, in: 1200), 340)
         XCTAssertEqual(ListWidth.shown(599.7, in: 1200), 600)
         XCTAssertEqual(ListWidth.shown(700, in: 1200), 600)
         // A window resize changes only the shown width.
@@ -37,7 +37,7 @@ final class ListWidthTests: XCTestCase {
         let limit = ListWidth.limit(in: 1200)
         XCTAssertEqual(ListWidth.dragged(from: 340, by: 20, limit: limit), 360)
         XCTAssertEqual(ListWidth.dragged(from: 340, by: 60.4, limit: limit), 400)
-        XCTAssertEqual(ListWidth.dragged(from: 340, by: -50, limit: limit), 320)
+        XCTAssertEqual(ListWidth.dragged(from: 340, by: -50, limit: limit), 340)
         XCTAssertEqual(ListWidth.dragged(from: 500, by: 300, limit: limit), 600)
         XCTAssertEqual(ListWidth.dragged(from: 359, by: 1000, limit: ListWidth.limit(in: 760.5)), 359)
     }
@@ -48,7 +48,7 @@ final class ListWidthTests: XCTestCase {
         // Back where it started, or held at a clamped edge.
         XCTAssertNil(ListWidth.committed(from: 359, to: 359))
         XCTAssertEqual(ListWidth.committed(from: 340, to: 400), 400)
-        XCTAssertEqual(ListWidth.committed(from: 359, to: 320), 320)
+        XCTAssertEqual(ListWidth.committed(from: 359, to: 340), 340)
     }
 
     func testVerticalDragInANarrowWindowKeepsTheStoredWidth() {

@@ -72,6 +72,10 @@ public enum FMPasteboard {
     /// - An empty result gives nil, the same as no value.
     public static func cleanLabel(_ data: Data) -> String? {
         guard let text = String(data: data, encoding: .utf8) else { return nil }
+        return cleanLabel(text, removingSuffix: nil)
+    }
+
+    static func cleanLabel(_ text: String, removingSuffix suffix: String?) -> String? {
         var scalars = String.UnicodeScalarView()
         for u in text.unicodeScalars {
             if CharacterSet.newlines.contains(u) || u == "\t" {
@@ -80,7 +84,10 @@ public enum FMPasteboard {
                 scalars.append(u)
             }
         }
-        guard let clean = HistoryStore.cleanName(String(scalars)) else { return nil }
+        guard var clean = HistoryStore.cleanName(String(scalars)) else { return nil }
+        if let suffix, clean.suffix(suffix.count).caseInsensitiveCompare(suffix) == .orderedSame {
+            clean.removeLast(suffix.count)
+        }
         return HistoryStore.cleanName(String(clean.prefix(maxLabelLength)))
     }
 

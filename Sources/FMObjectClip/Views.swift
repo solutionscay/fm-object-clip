@@ -36,14 +36,13 @@ struct TypeIcon: View {
 
     var body: some View {
         Image(systemName: cls.symbolName)
-            .resizable().scaledToFit()
-            .frame(width: tile ? 20 : 16, height: tile ? 20 : 16)
+            .font(.system(size: tile ? 16 : 13, weight: .bold))
             .foregroundStyle(cls.color)
             .frame(width: tile ? 36 : 18, height: tile ? 36 : 16)
             .background {
                 if tile {
-                    RoundedRectangle(cornerRadius: 9).fill(cls.color.opacity(0.16))
-                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(cls.color.opacity(0.38)))
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(cls.color.opacity(0.16))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(cls.color.opacity(0.38), lineWidth: 0.75))
                 }
             }
             .accessibilityHidden(true)

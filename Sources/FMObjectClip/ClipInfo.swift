@@ -30,7 +30,8 @@ struct ClipInfo: View {
                     VStack(alignment: .leading, spacing: 5) { fields() }
                 }
                 .padding(12).frame(width: 288, alignment: .leading)
-                .background { PopoverBackground().clipShape(RoundedRectangle(cornerRadius: 12)) }
+                .background { PopoverBackground().clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
             } else {
                 GeometryReader { geo in
@@ -44,13 +45,14 @@ struct ClipInfo: View {
                                 Spacer(minLength: 0)
                                 if model.isArchived(entry) {
                                     Label("Archived", systemImage: "archivebox")
-                                        .foregroundStyle(.secondary).fixedSize()
+                                        .fontWeight(.medium).foregroundStyle(.secondary).fixedSize()
                                         .help(entry.isArchivedEntry ? "This entry is archived." : "The folder of this entry is archived.")
                                 }
                                 Toggle("Show XML", isOn: $model.showXML)
                                     .toggleStyle(.switch).controlSize(.small).fixedSize()
+                                    .font(.system(size: 13)).padding(.leading, 6)
                             }.frame(height: 20)
-                            HStack(spacing: geo.size.width < 610 ? 4 : 10) {
+                            HStack(spacing: geo.size.width < 640 ? 6 : 10) {
                                 type
                                 fields(width: geo.size.width)
                             }
@@ -69,10 +71,10 @@ struct ClipInfo: View {
     }
 
     @ViewBuilder private func fields(width: CGFloat = 288) -> some View {
-        let compact = !stacked && width < 460
+        let compact = !stacked && width < 560
         field("doc", "File", entry.fmFile, compact: compact, editable: !stacked)
         field("folder", "Folder", entry.folder ?? model.uncategorizedName, compact: compact)
-        field("clock", "Captured", !stacked && width < 540
+        field("clock", "Captured", !stacked && width < 720
               ? ContentView.shortTime(entry.time) : ContentView.displayTime(entry.time), compact: compact)
             .fixedSize()
     }
@@ -81,7 +83,7 @@ struct ClipInfo: View {
                                     compact: Bool, editable: Bool = false) -> some View {
         if !stacked { Divider().frame(height: 12) }
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(.secondary)
+            Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 14)
             if !compact { Text(label).foregroundStyle(.secondary).fixedSize() }
             let text = Text(value ?? "Unknown").italic(value == nil)
                 .foregroundStyle(value == nil ? Color.secondary : Color.primary)

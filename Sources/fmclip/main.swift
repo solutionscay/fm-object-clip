@@ -43,7 +43,8 @@ Write commands:
                               --force skips validation and the XML2 first-row portal check
   restore CLIP [--force]      put the entry on the clipboard, with its class (then Cmd+V in FileMaker);
                               the same portal check as add, unless --force
-  set-file CLIP NAME          set the FileMaker file name without .fmp12 ("" clears it)
+  set-file CLIP [--] NAME     set the FileMaker file name without .fmp12 ("" clears it)
+                              use -- before a name that starts with -
   rename ID NAME              give the entry a name; NAME "" gives the automatic title again
   move ID FOLDER              move the entry to the folder (made if necessary)
   move ID --no-folder         take the entry out of its folder
@@ -126,6 +127,10 @@ struct Arguments {
         var i = 0
         while i < raw.count {
             let arg = raw[i]
+            if arg == "--" {
+                positional.append(contentsOf: raw.dropFirst(i + 1))
+                break
+            }
             if arg.hasPrefix("-") && arg.count > 1 && Double(arg) == nil {
                 var key = arg
                 var inline: String?
@@ -385,7 +390,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         if args.json {
             printJSON(entryJSON(e, store, number: clip.number))
         } else {
-            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) {
+            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) where k != "fmFile" {
                 print("\(k): \(v is NSNull ? "-" : "\(v)")")
             }
         }
@@ -453,7 +458,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         if args.json { printJSON(entryJSON(e, store, number: clip.number)) } else { print("clipboard set: \(e.cls.rawValue), \(e.displayTitle)") }
 
     case "set-file":
-        try need(args, 3, "set-file CLIP NAME")
+        try need(args, 3, "set-file CLIP [--] NAME")
         let store = try openStore(args)
         let clip = try resolveClip(store, args)
         guard let e = try store.setFileName(ids: [clip.entry.id], name: p[2]) else {

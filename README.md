@@ -59,6 +59,7 @@ Use **Edit Info…** to set a clip name and FileMaker file. Clear Name to restor
 ```sh
 fmclip add steps.xml --class XMSS --fm-file "Northwind Inventory"
 fmclip set-file ID "Northwind Inventory"
+fmclip set-file ID -- "-Inventory"
 fmclip set-file --folder Inventory 1 "Northwind Inventory"
 fmclip set-file --no-folder 2 ""
 ```

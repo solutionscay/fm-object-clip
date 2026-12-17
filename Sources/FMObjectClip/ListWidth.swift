@@ -4,7 +4,7 @@ import CoreGraphics
 /// rounded, so the list, the divider and the minimum detail pane never need more than the width of the window.
 enum ListWidth {
     /// The default and minimum width of the list.
-    static let minimum: CGFloat = 320
+    static let minimum: CGFloat = 340
     /// The maximum width of the list.
     static let maximum: CGFloat = 600
     /// The detail pane keeps at least this width. The list gets narrower before the detail pane does.
