@@ -83,6 +83,8 @@ public final class ClipboardWatcher {
     @discardableResult
     public func poll() -> [FMObject] {
         let count = pasteboard.changeCount
+        // Nothing new: do not read. A read can wait for the app that owns the clipboard.
+        guard count != lastChangeCount || pending != nil else { return [] }
         let contents = read()
         if count != lastChangeCount {
             lastChangeCount = count

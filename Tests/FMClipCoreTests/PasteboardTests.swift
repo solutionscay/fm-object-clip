@@ -61,4 +61,26 @@ final class PasteboardTests: XCTestCase {
         XCTAssertEqual(watcher.settle(), [])
         XCTAssertEqual(captured.count, 1)
     }
+
+    /// An app that promised its data and does not answer blocks a read. So a check with nothing new must not read.
+    func testWatcherDoesNotReadAnUnchangedPasteboard() {
+        let owner = PromisingOwner()
+        pasteboard.declareTypes([FMClass.XMSS.pasteboardType], owner: owner)
+        let watcher = ClipboardWatcher(pasteboard: pasteboard) { _ in }
+        for _ in 0..<3 { XCTAssertEqual(watcher.poll(), []) }
+        XCTAssertEqual(owner.requests, 0)
+
+        pasteboard.declareTypes([FMClass.XMSS.pasteboardType], owner: owner)
+        watcher.settle()
+        let settled = owner.requests
+        XCTAssertGreaterThan(settled, 0)  // a change is read until it settles
+        for _ in 0..<3 { XCTAssertEqual(watcher.poll(), []) }
+        XCTAssertEqual(owner.requests, settled)
+    }
+}
+
+/// Promises data and never gives it, so each read asks again.
+private final class PromisingOwner: NSObject {
+    var requests = 0
+    @objc func pasteboard(_ sender: NSPasteboard, provideDataForType type: NSPasteboard.PasteboardType) { requests += 1 }
 }
