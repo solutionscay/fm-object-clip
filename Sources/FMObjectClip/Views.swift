@@ -3,37 +3,62 @@ import FMClipCore
 import SwiftUI
 
 extension FMClass {
-    /// The badge color of the type. System colors read well in light and dark mode.
-    var color: Color {
+    var symbolName: String {
         switch self {
-        case .XMSS: return .blue
-        case .XMSC:
-            return Color(nsColor: NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                    ? NSColor(srgbRed: 0.48, green: 0.76, blue: 1, alpha: 1)
-                    : NSColor(srgbRed: 0.12, green: 0.32, blue: 0.72, alpha: 1)
-            })
-        case .XMTB: return .purple
-        case .XMFD: return .green
-        case .XML2: return .orange
+        case .XMSC: return "scroll.fill"
+        case .XMSS: return "list.bullet.indent"
+        case .XMTB: return "tablecells.fill"
+        case .XMFD: return "character.textbox"
+        case .XML2: return "rectangle.3.group.fill"
         }
+    }
+
+    var color: Color {
+        let pair: (Int, Int)
+        switch self {
+        case .XMSC: pair = (0x1F52B8, 0x7AC2FF)
+        case .XMSS: pair = (0x0A6CE0, 0x3D9BFF)
+        case .XMTB: pair = (0x9A3FCB, 0xC873F5)
+        case .XMFD: pair = (0x1E8A3C, 0x30D158)
+        case .XML2: pair = (0xB85F00, 0xFF9F0A)
+        }
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? pair.1 : pair.0
+            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        })
     }
 }
 
-/// The type of an entry as a colored pill.
-struct TypeBadge: View {
+struct TypeIcon: View {
     let cls: FMClass
-    /// The small badge for a list row: a fixed width, so that the names line up.
-    var compact = false
+    var tile = false
 
     var body: some View {
-        Text(compact ? cls.badgeLabel : cls.label)
-            .font(compact ? .system(size: 10, weight: .semibold) : .caption.weight(.semibold))
+        Image(systemName: cls.symbolName)
+            .font(.system(size: tile ? 16 : 13, weight: .bold))
+            .foregroundStyle(cls.color)
+            .frame(width: tile ? 36 : 18, height: tile ? 36 : 16)
+            .background {
+                if tile {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(cls.color.opacity(0.16))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(cls.color.opacity(0.38), lineWidth: 0.75))
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+struct TypeBadge: View {
+    let cls: FMClass
+
+    var body: some View {
+        Text(cls.label)
+            .font(.caption.weight(.semibold))
             .foregroundStyle(cls.color)
             .lineLimit(1)
-            .frame(width: compact ? 46 : nil)
-            .padding(.horizontal, compact ? 0 : 7)
-            .padding(.vertical, compact ? 1 : 2)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
             .background(Capsule().fill(cls.color.opacity(0.16)))
             .overlay(Capsule().strokeBorder(cls.color.opacity(0.35), lineWidth: 0.5))
             .help(cls.rawValue)

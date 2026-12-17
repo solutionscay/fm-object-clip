@@ -74,7 +74,7 @@ struct ClipCommands: Commands {
                 .disabled(model.selected == nil)
         }
         CommandGroup(replacing: .saveItem) {
-            Button("Rename…", action: model.startRename)
+            Button("Edit Info…", action: model.startRename)
                 .keyboardShortcut("r")
                 .disabled(model.selected == nil)
             Button("Move to Folder…", action: model.startMoveSelected)

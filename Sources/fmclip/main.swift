@@ -36,13 +36,15 @@ Read commands:
   info                        the FileMaker objects on the clipboard now
 
 Write commands:
-  add FILE.xml --class C [--name NAME] [--folder NAME] [--order N] [--force]
+  add FILE.xml --class C [--name NAME] [--fm-file NAME] [--folder NAME] [--order N] [--force]
                               add an entry from a file (same rules as a capture: the same class
                               and XML gives no new entry, it updates the name and the folder);
                               --order N supplies a positive sort hint within the folder
                               --force skips validation and the XML2 first-row portal check
   restore CLIP [--force]      put the entry on the clipboard, with its class (then Cmd+V in FileMaker);
                               the same portal check as add, unless --force
+  set-file CLIP [--] NAME     set the FileMaker file name without .fmp12 ("" clears it)
+                              use -- before a name that starts with -
   rename ID NAME              give the entry a name; NAME "" gives the automatic title again
   move ID FOLDER              move the entry to the folder (made if necessary)
   move ID --no-folder         take the entry out of its folder
@@ -117,7 +119,7 @@ struct Arguments {
     var values: [String: String] = [:]
     var flags: Set<String> = []
 
-    static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--category", "--name", "--order"]
+    static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--category", "--name", "--fm-file", "--order"]
     static let flagOptions: Set<String> = ["--json", "--no-folder", "--help", "-h", "--force", "--replace", "--active",
                                            "--archived", "--template"]
 
@@ -125,6 +127,10 @@ struct Arguments {
         var i = 0
         while i < raw.count {
             let arg = raw[i]
+            if arg == "--" {
+                positional.append(contentsOf: raw.dropFirst(i + 1))
+                break
+            }
             if arg.hasPrefix("-") && arg.count > 1 && Double(arg) == nil {
                 var key = arg
                 var inline: String?
@@ -175,6 +181,7 @@ func entryJSON(_ e: HistoryEntry, _ store: HistoryStore, number: Int? = nil) -> 
         "source": e.source,
         "bytes": size,
         "file": url.path,
+        "fmFile": e.fmFile as Any? ?? NSNull(),
         "canonical": store.canonicalKey(for: e) as Any? ?? NSNull(),
         "archived": store.isArchived(e),
     ]
@@ -276,6 +283,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         print(usage)
         return
     }
+    if p[0] != "add", args.values["--fm-file"] != nil { throw fail(.usage, "--fm-file is only valid with add") }
     if p[0] != "add", args.values["--order"] != nil { throw fail(.usage, "--order is only valid with add") }
     if args.flags.contains("--archived") && args.flags.contains("--active") { throw fail(.usage, "give --active or --archived, not both") }
     switch p[0] {
@@ -382,7 +390,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         if args.json {
             printJSON(entryJSON(e, store, number: clip.number))
         } else {
-            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) {
+            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) where k != "fmFile" {
                 print("\(k): \(v is NSNull ? "-" : "\(v)")")
             }
         }
@@ -420,7 +428,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         }
 
     case "add":
-        try need(args, 2, "add FILE.xml --class C [--name NAME] [--folder NAME] [--order N] [--force]")
+        try need(args, 2, "add FILE.xml --class C [--name NAME] [--fm-file NAME] [--folder NAME] [--order N] [--force]")
         guard let cls = try parseClass(args.values["--class"]) else { throw fail(.usage, "add needs --class C") }
         let order = try args.values["--order"].map { text in
             guard let number = FMPasteboard.parseOrder(text) else { throw fail(.usage, "--order needs a positive integer") }
@@ -435,7 +443,8 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         }
         try refuseBadPortals(cls, data, args)
         let store = try openStore(args)
-        let e = try store.add(data, cls: cls, name: args.values["--name"], folder: args.values["--folder"],
+        let e = try store.add(data, cls: cls, name: args.values["--name"], fmFile: args.values["--fm-file"],
+                              folder: args.values["--folder"],
                               order: order, source: "cli")
         if args.json { printJSON(entryJSON(e, store)) } else { print(line(e)) }
 
@@ -447,6 +456,15 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         try refuseBadPortals(e.cls, try store.data(for: e), args)
         guard try store.copy(e, to: pasteboard ?? .general) != nil else { throw fail(.error, "the clipboard refused the data") }
         if args.json { printJSON(entryJSON(e, store, number: clip.number)) } else { print("clipboard set: \(e.cls.rawValue), \(e.displayTitle)") }
+
+    case "set-file":
+        try need(args, 3, "set-file CLIP [--] NAME")
+        let store = try openStore(args)
+        let clip = try resolveClip(store, args)
+        guard let e = try store.setFileName(ids: [clip.entry.id], name: p[2]) else {
+            throw fail(.notFound, "no entry with the id \(clip.entry.id)")
+        }
+        if args.json { printJSON(entryJSON(e, store, number: clip.number)) } else { print(line(e)) }
 
     case "rename":
         try need(args, 3, "rename ID NAME")

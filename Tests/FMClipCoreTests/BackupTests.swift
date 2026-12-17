@@ -204,7 +204,8 @@ final class BackupTests: XCTestCase {
         // The same id, other content.
         let other = xml(2)
         let entry = HistoryEntry(id: e.id, cls: .XMSS, time: e.time, title: "x", titleVersion: Titles.version,
-                                 sha256: HistoryStore.sha256(other), source: "clipboard", name: "Other", folder: nil,
+                                 sha256: HistoryStore.sha256(other), source: "clipboard", fmFile: "Northwind",
+                                 name: "Other", folder: nil,
                                  canonical: nil)
         backup.items.append(Backup.Item(entry: entry, data: other))
 
@@ -215,6 +216,7 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(result.skippedDuplicates, 1)
         let added = try XCTUnwrap(target.entries.first { $0.name == "Other" })
         XCTAssertNotEqual(added.id, e.id)
+        XCTAssertEqual(added.fmFile, "Northwind")
         XCTAssertEqual(try target.data(for: added), other)
         XCTAssertEqual(try target.data(for: target.entry(id: e.id)!), xml(1))  // the old entry does not change
     }

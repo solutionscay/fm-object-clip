@@ -68,6 +68,11 @@ public enum Titles {
     }
 
     /// Only script definitions, never references inside steps such as Perform Script.
+    public static func isSingleScript(_ data: Data) -> Bool {
+        guard let doc = try? XMLDocument(data: data, options: []) else { return false }
+        return scripts(doc).count == 1
+    }
+
     static func scripts(_ doc: XMLNode) -> [XMLNode] {
         nodes(doc, "/fmxmlsnippet//Script[not(ancestor::*[not(self::Group or self::fmxmlsnippet)])]")
     }

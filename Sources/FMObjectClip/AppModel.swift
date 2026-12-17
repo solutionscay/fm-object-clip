@@ -472,6 +472,7 @@ final class AppModel: ObservableObject {
         textCache = [:]
         summaryCache = [:]
         xmlCache = [:]
+        scriptLabels = [:]
     }
 
     /// Forgets the cached text, summary and XML of the entries that are gone or whose bytes changed (another sha256),
@@ -482,6 +483,7 @@ final class AppModel: ObservableObject {
             textCache[e.id] = nil
             summaryCache[e.id] = nil
             xmlCache[e.id] = nil
+            scriptLabels[e.sha256] = nil
         }
     }
 
@@ -504,15 +506,54 @@ final class AppModel: ObservableObject {
         if !new.isEmpty { expandedFolders.formUnion(new) }
     }
 
-    /// A dialog with one text field: rename an entry, make a folder, or rename a folder.
+    private var scriptLabels: [String: String] = [:]
+
+    func typeLabel(_ entry: HistoryEntry) -> String {
+        guard entry.cls == .XMSC else { return entry.cls.label }
+        if let label = scriptLabels[entry.sha256] { return label }
+        let label = data(for: entry).map(Titles.isSingleScript) == true ? "Script" : entry.cls.label
+        scriptLabels[entry.sha256] = label
+        return label
+    }
+
+    var fileNames: [String] {
+        var seen = Set<String>()
+        return entries.compactMap(\.fmFile).filter { seen.insert($0).inserted }
+    }
+
+    /// Keep the current file visible even if it is older than the ten most recent names.
+    func menuFiles(for entry: HistoryEntry) -> [String] {
+        var recent = Array(fileNames.prefix(10))
+        if let current = entry.fmFile, !recent.contains(current) { recent.append(current) }
+        return recent
+    }
+
+    func contextFile(_ id: String, name: String?) {
+        let ids = Set(contextTargets(for: id).map(\.id))
+        do {
+            try store?.setFileName(ids: ids, name: name)
+            refresh()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func otherFile(_ id: String) {
+        contextClick(id)
+        if selectedEntries.count == 1 { startRename() }
+        else {
+            promptFile = ""
+            prompt = .files(Set(selectedEntries.map(\.id)))
+        }
+    }
+
     enum Prompt {
         case renameEntry(HistoryEntry)
+        case files(Set<String>)
         case newFolder(moveEntries: [HistoryEntry.ID])
         case renameFolder(String)
 
         var title: String {
             switch self {
-            case .renameEntry: return "Rename Entry"
+            case .renameEntry, .files: return "Edit Info"
             case .newFolder: return "New Folder"
             case .renameFolder: return "Rename Folder"
             }
@@ -520,6 +561,7 @@ final class AppModel: ObservableObject {
 
         var button: String {
             switch self {
+            case .renameEntry, .files: return "Save"
             case .newFolder: return "Make Folder"
             default: return "Rename"
             }
@@ -527,7 +569,8 @@ final class AppModel: ObservableObject {
 
         var message: String {
             switch self {
-            case .renameEntry(let e): return "Leave the name empty to show the automatic title: \(e.title)"
+            case .files(let ids): return "Set the FileMaker file for \(ids.count) clips. Leave it empty to clear it."
+            case .renameEntry(let e): return "Leave the name empty to show the automatic title: \(e.title). Leave the FileMaker file empty to clear it."
             case .newFolder(let ids):
                 switch ids.count {
                 case 0: return "Give the folder a name."
@@ -542,9 +585,11 @@ final class AppModel: ObservableObject {
     @Published var prompt: Prompt?
     @Published var promptText = ""
 
-    /// Opens the Rename dialog for the selected entry.
+    @Published var promptFile = ""
+
     func startRename() {
         guard let entry = selected else { return }
+        promptFile = entry.fmFile ?? ""
         promptText = entry.name ?? ""
         prompt = .renameEntry(entry)
     }
@@ -569,7 +614,15 @@ final class AppModel: ObservableObject {
         do {
             switch prompt {
             case .renameEntry(let entry):
-                try store.rename(id: entry.id, to: promptText)  // an empty name gives the automatic title again
+                // Compare with the sheet snapshot. A different writer may have changed either field since then.
+                let changedName = promptText == (entry.name ?? "") ? nil : promptText
+                if promptFile != (entry.fmFile ?? "") {
+                    try store.setFileName(ids: [entry.id], name: promptFile, clipName: changedName)
+                } else if let changedName {
+                    try store.rename(id: entry.id, to: changedName)
+                }
+            case .files(let ids):
+                try store.setFileName(ids: ids, name: promptFile)
             case .newFolder(let ids):
                 let folder = try store.makeFolder(promptText)
                 if !ids.isEmpty {

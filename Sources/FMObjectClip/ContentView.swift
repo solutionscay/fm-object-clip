@@ -7,6 +7,8 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.undoManager) private var undoManager
     @State private var dropFeedback = ListDropFeedback()
+    @State private var hoverID: String?
+    @State private var cardID: String?
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -103,6 +105,26 @@ struct ContentView: View {
                     .zIndex(1)
                 detail
                     .frame(minWidth: ListWidth.minDetail, maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: hoverID) {
+            cardID = nil
+            guard let id = hoverID else { return }
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            if hoverID == id { cardID = id }
+        }
+        .overlayPreferenceValue(HoverAnchor.self) { anchor in
+            GeometryReader { geo in
+                if let anchor, let cardID, cardID == hoverID,
+                   let entry = model.entries.first(where: { $0.id == cardID }) {
+                    let top = geo[anchor].minY - 8
+                    ClipInfo(entry: entry, stacked: true)
+                        .alignmentGuide(.top) { size in -max(0, min(top, geo.size.height - size.height)) }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .offset(x: listWidth(in: geo.size.width) + 6)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
         }
         // On their own views: SwiftUI shows only one of several dialogs that sit on the same view.
@@ -207,6 +229,8 @@ struct ContentView: View {
     private func entryRow(_ entry: HistoryEntry, number: Int, indented: Bool) -> some View {
         EntryRow(entry: entry, number: number, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
             .id(entry.id)
+            .anchorPreference(key: HoverAnchor.self, value: .bounds) { cardID == entry.id ? $0 : nil }
+            .onDisappear { if hoverID == entry.id { hoverID = nil } }
             // A drag of a selected row takes all the selected entries (one id on each line).
             .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
             .onTapGesture(count: 2) {
@@ -218,6 +242,8 @@ struct ContentView: View {
                 model.focusList()  // leave the search field or the XML view: Cmd+A and Delete now act on the list
             })
             .onHover { inside in
+                if inside && NSEvent.pressedMouseButtons == 0 { hoverID = entry.id }
+                else if hoverID == entry.id { hoverID = nil }
                 // The key monitor reads this row on a right-click, before the context menu opens.
                 if inside { model.hoveredEntry = entry.id } else if model.hoveredEntry == entry.id { model.hoveredEntry = nil }
             }
@@ -227,7 +253,24 @@ struct ContentView: View {
                 Button("Copy \(entry.cls.objectName)") { model.contextCopy(entry.id) }.disabled(many)
                 Button("Copy Name") { model.contextCopyName(entry.id) }.disabled(many)
                 Divider()
-                Button("Rename…") { model.contextRename(entry.id) }.disabled(many)
+                Button("Edit Info…") { model.contextRename(entry.id) }.disabled(many)
+                Menu("FileMaker File") {
+                    let recent = model.menuFiles(for: entry)
+                    if !recent.isEmpty {
+                        ForEach(recent, id: \.self) { file in
+                            Button { model.contextFile(entry.id, name: file) } label: {
+                                if file == entry.fmFile { Label(file, systemImage: "checkmark") }
+                                else { Text(file) }
+                            }
+                        }
+                        Divider()
+                    }
+                    Button("Other…") { model.otherFile(entry.id) }
+                    Button { model.contextFile(entry.id, name: nil) } label: {
+                        if entry.fmFile == nil { Label("None", systemImage: "checkmark") }
+                        else { Text("None") }
+                    }
+                }
                 MoveToFolderMenu(entry: entry)
                 Button("Save As…") { model.contextSave(entry.id) }.disabled(many)
                 Divider()
@@ -242,7 +285,10 @@ struct ContentView: View {
     private func installMouseMonitor() {
         guard mouseMonitor == nil else { return }
         let model = model
-        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown, .otherMouseDown,
+                                                            .scrollWheel, .leftMouseDragged, .rightMouseDragged]) { event in
+            hoverID = nil
+            guard event.type == .rightMouseDown || event.type == .leftMouseDown else { return event }
             guard event.type == .rightMouseDown || event.modifierFlags.contains(.control) else { return event }
             guard let window = event.window, !(window is NSPanel), window.attachedSheet == nil,
                   let id = model.hoveredEntry else { return event }
@@ -262,6 +308,7 @@ struct ContentView: View {
         let model = model
         let feedback = dropFeedback
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            hoverID = nil
             if event.keyCode == 53 { feedback.clear() }
             // The delete question: Escape always cancels. For a folder, Return is on Cancel (the default button),
             // so Cancel has no Escape key of its own.
@@ -322,28 +369,7 @@ struct ContentView: View {
             MultiSelectionSummary(entries: model.selectedEntries)
         } else if let entry = model.selected {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    TypeBadge(cls: entry.cls)
-                    CopyNameButton(entry: entry)
-                        .padding(.trailing, -4)
-                    Text(entry.displayTitle).font(.headline).lineLimit(1)
-                        .onTapGesture(count: 2, perform: model.startRename)
-                        .help("Double-click to rename")
-                    Spacer()
-                    if model.isArchived(entry) {
-                        Label("Archived", systemImage: "archivebox")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .help(entry.isArchivedEntry ? "This entry is archived." : "The folder of this entry is archived.")
-                    }
-                    Text(Self.displayTime(entry.time)).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                    Toggle("Show XML", isOn: $model.showXML).toggleStyle(.switch).controlSize(.small)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .glassPanel(cornerRadius: 14)
+                ClipInfo(entry: entry)
 
                 VStack(alignment: .leading, spacing: 0) {
                     if !model.showXML, let summary = model.summary(for: entry) {
@@ -387,13 +413,37 @@ private struct NamePrompt: View {
     let prompt: AppModel.Prompt
     @FocusState private var nameFocused: Bool
 
+    private var fileField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("FileMaker file").font(.callout).foregroundStyle(.secondary)
+            HStack {
+                TextField("None", text: $model.promptFile).onSubmit(model.finishPrompt)
+                Menu {
+                    ForEach(model.fileNames, id: \.self) { file in
+                        Button(file) { model.promptFile = file }
+                    }
+                } label: { Image(systemName: "chevron.down") }
+                .menuIndicator(.hidden).fixedSize().disabled(model.fileNames.isEmpty)
+                .accessibilityLabel("FileMaker files in history")
+            }
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(prompt.title).font(.headline)
             Text(prompt.message).fixedSize(horizontal: false, vertical: true)
-            TextField("Name", text: $model.promptText)
-                .focused($nameFocused)
-                .onSubmit(model.finishPrompt)
+            if case .files = prompt {
+                fileField
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    if case .renameEntry = prompt { Text("Name").font(.callout).foregroundStyle(.secondary) }
+                    TextField("Name", text: $model.promptText)
+                        .focused($nameFocused)
+                        .onSubmit(model.finishPrompt)
+                }
+                if case .renameEntry = prompt { fileField }
+            }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { model.prompt = nil }
@@ -509,7 +559,7 @@ struct EntryRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TypeBadge(cls: entry.cls, compact: true)
+            TypeIcon(cls: entry.cls)
             Text(verbatim: String(number))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -517,7 +567,7 @@ struct EntryRow: View {
             Text(entry.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Spacer(minLength: 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if copied {
                 Label("Copied", systemImage: "checkmark.circle.fill")
                     .font(.caption.weight(.medium))
@@ -557,7 +607,8 @@ struct EntryRow: View {
         }
         .onHover { hover = $0 }
         .onDisappear { feedback.exit(.clip(entry.id)) }
-        .help("\(entry.cls.label) · \(entry.displayTitle)\n\(ContentView.displayTime(entry.time))")
+        .accessibilityElement(children: .combine)
+        .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? model.uncategorizedName), Captured \(ContentView.displayTime(entry.time))")
         .animation(.easeOut(duration: 0.12), value: selected)
         .animation(.easeOut(duration: 0.15), value: copied)
     }
@@ -692,7 +743,7 @@ struct MoveToFolderMenu: View {
     }
 }
 
-/// The copy icon to the left of the name in the detail pane: puts the name on the clipboard as plain text.
+/// The copy icon after the name in the detail pane: puts the name on the clipboard as plain text.
 /// For about one second it shows a green check mark.
 struct CopyNameButton: View {
     @EnvironmentObject var model: AppModel

@@ -54,6 +54,18 @@ The sidebar badges are **Script** and **Steps**. Choose **View > Scripts** (Cmd+
 
 ## Documentation
 
+Use **Edit Info…** to set a clip name and FileMaker file. Clear Name to restore the automatic title. Clear FileMaker file to show *Unknown*. Use **FileMaker File** in the context menu to update several clips together.
+
+```sh
+fmclip add steps.xml --class XMSS --fm-file "Northwind Inventory"
+fmclip set-file ID "Northwind Inventory"
+fmclip set-file ID -- "-Inventory"
+fmclip set-file --folder Inventory 1 "Northwind Inventory"
+fmclip set-file --no-folder 2 ""
+```
+
+Use an entry ID or a folder number as for `show`. Add `--archived` for an archived number. Names omit the .fmp12 extension. Adding the same XML again fills only a missing file name. With `--json`, `list`, `show`, `find-name` and `find-text` return `fmFile` (null if unknown). The `file` field remains the XML path.
+
 For command-line help, run `/Applications/FMObjectClip.app/Contents/MacOS/fmclip --help`.
 
 The old name `fm-object-clip-cli` remains available as an alias for existing scripts. It prints a warning to stderr and will be removed in a later release.

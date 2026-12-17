@@ -32,6 +32,62 @@ final class ContextMenuTests: XCTestCase {
         return model
     }
 
+    func testEditInfoPreservesConcurrentChangesAndAllowsExplicitClears() throws {
+        let model = makeModel()
+        let id = try XCTUnwrap(model.visibleIDs.first)
+        model.click(id, modifiers: [])
+        model.contextFile(id, name: "Before")
+        let other = try HistoryStore(folder: folder)
+
+        model.startRename()
+        try other.setFileName(ids: [id], name: "CLI update")
+        XCTAssertTrue(model.reloadFromDisk())
+        model.promptText = ""
+        model.finishPrompt()
+        XCTAssertNil(store.entry(id: id)?.name)
+        XCTAssertEqual(store.entry(id: id)?.fmFile, "CLI update")
+
+        model.startRename()
+        try other.rename(id: id, to: "External name")
+        model.promptFile = ""
+        model.finishPrompt()
+        XCTAssertNil(store.entry(id: id)?.fmFile)
+        XCTAssertEqual(store.entry(id: id)?.name, "External name")
+
+        model.startRename()
+        try other.setFileName(ids: [id], name: "New file", clipName: "New name")
+        model.finishPrompt()
+        let disk = try HistoryStore(folder: folder)
+        XCTAssertEqual(disk.entry(id: id)?.fmFile, "New file")
+        XCTAssertEqual(disk.entry(id: id)?.name, "New name")
+    }
+
+    func testFileMenuAndOtherPreserveSelectionAndNames() throws {
+        let model = makeModel()
+        model.selectAll()
+        let ids = Set(model.visibleIDs)
+        let row = try XCTUnwrap(ids.first)
+        let names = model.selectedEntries.map(\.name)
+        model.otherFile(row)
+        model.promptFile = "Accounts"
+        model.finishPrompt()
+        XCTAssertEqual(model.fileNames, ["Accounts"])
+        XCTAssertEqual(model.selectedEntries.map(\.name), names)
+        XCTAssertEqual(model.selectedEntries.compactMap(\.fmFile).count, ids.count)
+        model.contextFile(row, name: nil)
+        XCTAssertTrue(model.fileNames.isEmpty)
+        XCTAssertEqual(model.listSelection.ids, ids)
+    }
+
+    func testScriptTypeCountsOnlyWholeScripts() throws {
+        let script = "<Script name='A'><Step><Script name='Reference'/></Step></Script>"
+        let model = makeModel()
+        for (body, expected) in [(script, "Script"), (script + script, "Scripts")] {
+            let entry = try store.add(Data("<fmxmlsnippet>\(body)</fmxmlsnippet>".utf8), cls: .XMSC)
+            XCTAssertEqual(model.typeLabel(entry), expected)
+        }
+    }
+
     func testRightClickInTheSelectionActsOnAllAndKeepsTheSelection() throws {
         let model = makeModel()
         model.selectAll()
