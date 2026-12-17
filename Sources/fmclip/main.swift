@@ -661,7 +661,14 @@ func printSettings(_ s: ClipSettings, json: Bool) {
 
 if (CommandLine.arguments[0] as NSString).lastPathComponent == "fm-object-clip-cli" {
     let warning = "fm-object-clip-cli is now fmclip; the old name will be removed in a later release.\n"
-    FileHandle.standardError.write(Data(warning.utf8))
+    // A closed stderr or a missing pipe reader must not prevent command dispatch.
+    var ignore = sigaction()
+    ignore.__sigaction_u.__sa_handler = SIG_IGN
+    var previous = sigaction()
+    if sigaction(SIGPIPE, &ignore, &previous) == 0 {
+        defer { sigaction(SIGPIPE, &previous, nil) }
+        _ = warning.withCString { Darwin.write(STDERR_FILENO, $0, warning.utf8.count) }
+    }
 }
 
 do {

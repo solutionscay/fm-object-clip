@@ -26,5 +26,9 @@ check() {
 }
 
 check 0 list --json
+"$bin/fm-object-clip-cli" --history "$tmp/history" list --json > "$tmp/closed.out" 2>&-
+cmp "$tmp/out" "$tmp/closed.out"
+echo "list --json with closed stderr: stdout matches, alias exits 0"
+
 check 0 --help
 check 2 unknown-command
