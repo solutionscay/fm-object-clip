@@ -85,6 +85,45 @@ final class SearchCommandTests: XCTestCase {
         XCTAssertEqual(try runCLI(["find-text", "a", "--search", "b"]).0, 2)
     }
 
+    func testOlderIndexAndFileRoundTrip() throws {
+        let (store, step, field) = try makeStore()
+        let index = folder.appendingPathComponent("index.json")
+        XCTAssertFalse(try String(contentsOf: index, encoding: .utf8).contains("fmFile"))
+        let reopened = try HistoryStore(folder: folder)
+        XCTAssertNil(reopened.entry(id: step.id)?.fmFile)
+        let xml = try store.data(for: step)
+        XCTAssertEqual(try reopened.add(xml, cls: .XMSS, fmFile: " A\tB.FMP12 ").fmFile, "A B")
+        XCTAssertEqual(try reopened.add(xml, cls: .XMSS, fmFile: "Other").fmFile, "A B")
+        try reopened.setFileName(ids: [step.id, field.id], name: "Contacts")
+        let saved = try HistoryStore(folder: folder)
+        XCTAssertEqual(saved.entries.compactMap(\.fmFile), ["Contacts", "Contacts"])
+        XCTAssertEqual(saved.entry(id: field.id)?.name, field.name)
+        try saved.setFileName(ids: [step.id], name: "", clipName: "")
+        XCTAssertNil(saved.entry(id: step.id)?.fmFile)
+        XCTAssertEqual(saved.entry(id: step.id)?.displayTitle, step.title)
+    }
+
+    func testCLIFileMetadata() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let xml = folder.appendingPathComponent("steps.xml")
+        try SnippetValidator.skeleton(.XMSS).write(to: xml, atomically: true, encoding: .utf8)
+        func result(_ args: [String]) throws -> [String: Any] {
+            let (status, data) = try runCLI(args + ["--json"])
+            XCTAssertEqual(status, 0)
+            let json = try JSONSerialization.jsonObject(with: data)
+            return try XCTUnwrap((json as? [[String: Any]])?.first ?? json as? [String: Any])
+        }
+        let added = try result(["add", xml.path, "--class", "XMSS", "--name", "Invoice", "--fm-file", "Billing"])
+        let id = try XCTUnwrap(added["id"] as? String)
+        XCTAssertEqual(added["fmFile"] as? String, "Billing")
+        _ = try result(["set-file", "--no-folder", "1", "Sales"])
+        for command in [["list"], ["show", id], ["find-name", "Invoice"], ["find-text", "Invoice"]] {
+            XCTAssertEqual(try result(command)["fmFile"] as? String, "Sales")
+        }
+        _ = try result(["set-file", id, ""])
+        XCTAssertTrue(try result(["show", id])["fmFile"] is NSNull)
+    }
+
     private func runCLI(_ args: [String]) throws -> (Int32, Data) {
         let process = Process()
         process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()

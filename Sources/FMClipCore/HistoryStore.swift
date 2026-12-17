@@ -14,6 +14,7 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     public var titleVersion: Int?
     public let sha256: String
     public let source: String
+    public var fmFile: String? = nil
     public var name: String?
     /// The folder of the entry, or nil for no folder. Folders are flat.
     public var folder: String? {
@@ -48,7 +49,7 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     public var isArchivedEntry: Bool { archived == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, cls = "class", time, title, titleVersion, sha256, source, name, folder, canonical, archived, position
+        case id, cls = "class", time, title, titleVersion, sha256, source, name, fmFile, folder, canonical, archived, position
     }
 }
 
@@ -229,13 +230,13 @@ public final class HistoryStore {
     /// For a capture from the clipboard, a folder with the name of the uncategorized group is no folder (see
     /// `isUncategorizedLabel`).
     @discardableResult
-    public func add(_ data: Data, cls: FMClass, name: String? = nil, folder: String? = nil,
+    public func add(_ data: Data, cls: FMClass, name: String? = nil, fmFile: String? = nil, folder: String? = nil,
                     order: Int? = nil, source: String = "clipboard", now: Date = Date()) throws -> HistoryEntry {
-        try addWithResult(data, cls: cls, name: name, folder: folder, order: order, source: source, now: now).entry
+        try addWithResult(data, cls: cls, name: name, fmFile: fmFile, folder: folder, order: order, source: source, now: now).entry
     }
 
     /// A restore rewrite returns the existing entry without recording a capture.
-    package func addWithResult(_ data: Data, cls: FMClass, name: String?, folder: String?, order: Int?,
+    package func addWithResult(_ data: Data, cls: FMClass, name: String?, fmFile: String? = nil, folder: String?, order: Int?,
                                source: String = "clipboard", now: Date = Date()) throws -> (entry: HistoryEntry, recorded: Bool) {
         try withLock {
             let time = Self.isoTime(now)
@@ -243,9 +244,10 @@ public final class HistoryStore {
             let key = Canonical.key(for: data)
             let position = order.flatMap { $0 > 0 ? $0 - 1 : nil }
             let name = Self.cleanName(name)
+            let fmFile = Self.cleanFile(fmFile)
             var folderName = Self.cleanName(folder)
             if source == "clipboard", let f = folderName, isUncategorizedLabel(f) { folderName = nil }
-            if source == "clipboard", name == nil, folderName == nil, position == nil, let restore = lastRestore(),
+            if source == "clipboard", name == nil, fmFile == nil, folderName == nil, position == nil, let restore = lastRestore(),
                restore.matches(cls: cls, sha256: hash, canonical: key),
                let i = duplicateIndex(cls: cls, sha256: hash, canonical: key) {
                 // The clipboard still holds an entry that the app or the CLI put there (Copy Entry, restore).
@@ -257,6 +259,7 @@ public final class HistoryStore {
             if let i = duplicateIndex(cls: cls, sha256: hash, canonical: key) {
                 var entry = entries.remove(at: i)
                 entry.time = time
+                if entry.fmFile == nil { entry.fmFile = fmFile }
                 if let name { entry.name = name }
                 if let folder { entry.folder = folder }
                 if let position { entry.position = position }
@@ -271,7 +274,7 @@ public final class HistoryStore {
             try unarchiveFolderUnlocked(folder)
             let entry = HistoryEntry(id: Self.makeID(now), cls: cls, time: time,
                                      title: Titles.title(for: cls, data: data, time: time), titleVersion: Titles.version,
-                                     sha256: hash, source: source, name: name, folder: folder, position: position, canonical: key)
+                                     sha256: hash, source: source, fmFile: fmFile, name: name, folder: folder, position: position, canonical: key)
             try data.write(to: fileURL(for: entry), options: .atomic)
             entries.insert(entry, at: 0)
             trimToLimit()
@@ -378,6 +381,27 @@ public final class HistoryStore {
             entries[i].name = Self.cleanName(name)
             try saveIndex()
             return entries[i]
+        }
+    }
+
+    private static func cleanFile(_ name: String?) -> String? {
+        guard let name, let clean = FMPasteboard.cleanLabel(Data(name.utf8)) else { return nil }
+        return clean.lowercased().hasSuffix(".fmp12") ? cleanName(String(clean.dropLast(6))) : clean
+    }
+
+    /// Commit both fields of Edit Info in one index write. Bulk edits preserve each clip's name.
+    @discardableResult
+    public func setFileName(ids: Set<String>, name: String?, clipName: String? = nil) throws -> HistoryEntry? {
+        try withLock {
+            let file = Self.cleanFile(name)
+            var updated: HistoryEntry?
+            for i in entries.indices where ids.contains(entries[i].id) {
+                entries[i].fmFile = file
+                if let clipName, ids.count == 1 { entries[i].name = Self.cleanName(clipName) }
+                updated = entries[i]
+            }
+            if updated != nil { try saveIndex() }
+            return updated
         }
     }
 

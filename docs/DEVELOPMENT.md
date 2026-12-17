@@ -102,6 +102,8 @@ fmclip list --folder Invoicing
 fmclip show --folder Invoicing 2
 fmclip restore --folder Invoicing 2
 fmclip xml --no-folder 3
+fmclip set-file --folder Invoicing 2 "Northwind"
+fmclip set-file --no-folder 3 ""
 ```
 
 The toolbar and View menu share one **Scripts** filter (Cmd+2) for whole scripts and script steps. The CLI filters them separately with `--class XMSC` and `--class XMSS`.
@@ -138,7 +140,7 @@ Change this file, and the README, in the pull request itself.
    Use `--template` to skip history and get the template with guidance.
 4. Replace the sample step in `steps.xml` with your steps. Include both ends of each block.
 5. Run `fmclip validate steps.xml --class XMSS`. Use `--json` for a list of findings.
-6. Correct the errors. Run `fmclip add steps.xml --class XMSS`.
+6. Correct the errors. Run `fmclip add steps.xml --class XMSS --fm-file Northwind`. Omit `--fm-file` if the file is unknown.
 
 Warnings do not stop `add`. The `--force` option skips validation and the portal check.
 Validation errors cover malformed XML, the wrong root or class content, and unbalanced If or Loop blocks.

@@ -504,15 +504,47 @@ final class AppModel: ObservableObject {
         if !new.isEmpty { expandedFolders.formUnion(new) }
     }
 
-    /// A dialog with one text field: rename an entry, make a folder, or rename a folder.
+    private var scriptLabels: [String: String] = [:]
+
+    func typeLabel(_ entry: HistoryEntry) -> String {
+        guard entry.cls == .XMSC else { return entry.cls.label }
+        if let label = scriptLabels[entry.sha256] { return label }
+        let label = data(for: entry).map(Titles.isSingleScript) == true ? "Script" : entry.cls.label
+        scriptLabels[entry.sha256] = label
+        return label
+    }
+
+    var fileNames: [String] {
+        var seen = Set<String>()
+        return entries.compactMap(\.fmFile).filter { seen.insert($0).inserted }
+    }
+
+    func contextFile(_ id: String, name: String?) {
+        let ids = Set(contextTargets(for: id).map(\.id))
+        do {
+            try store?.setFileName(ids: ids, name: name)
+            refresh()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func otherFile(_ id: String) {
+        contextClick(id)
+        if selectedEntries.count == 1 { startRename() }
+        else {
+            promptFile = ""
+            prompt = .files(Set(selectedEntries.map(\.id)))
+        }
+    }
+
     enum Prompt {
         case renameEntry(HistoryEntry)
+        case files(Set<String>)
         case newFolder(moveEntries: [HistoryEntry.ID])
         case renameFolder(String)
 
         var title: String {
             switch self {
-            case .renameEntry: return "Rename Entry"
+            case .renameEntry, .files: return "Edit Info"
             case .newFolder: return "New Folder"
             case .renameFolder: return "Rename Folder"
             }
@@ -520,6 +552,7 @@ final class AppModel: ObservableObject {
 
         var button: String {
             switch self {
+            case .renameEntry, .files: return "Save"
             case .newFolder: return "Make Folder"
             default: return "Rename"
             }
@@ -527,6 +560,7 @@ final class AppModel: ObservableObject {
 
         var message: String {
             switch self {
+            case .files(let ids): return "Set the FileMaker file for \(ids.count) clips. Leave it empty to clear it."
             case .renameEntry(let e): return "Leave the name empty to show the automatic title: \(e.title)"
             case .newFolder(let ids):
                 switch ids.count {
@@ -542,9 +576,11 @@ final class AppModel: ObservableObject {
     @Published var prompt: Prompt?
     @Published var promptText = ""
 
-    /// Opens the Rename dialog for the selected entry.
+    @Published var promptFile = ""
+
     func startRename() {
         guard let entry = selected else { return }
+        promptFile = entry.fmFile ?? ""
         promptText = entry.name ?? ""
         prompt = .renameEntry(entry)
     }
@@ -569,7 +605,9 @@ final class AppModel: ObservableObject {
         do {
             switch prompt {
             case .renameEntry(let entry):
-                try store.rename(id: entry.id, to: promptText)  // an empty name gives the automatic title again
+                try store.setFileName(ids: [entry.id], name: promptFile, clipName: promptText)
+            case .files(let ids):
+                try store.setFileName(ids: ids, name: promptFile)
             case .newFolder(let ids):
                 let folder = try store.makeFolder(promptText)
                 if !ids.isEmpty {
