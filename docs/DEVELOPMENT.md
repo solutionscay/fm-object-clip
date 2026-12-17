@@ -93,6 +93,21 @@ The command-line tool has its own reference: [Command-Line Tool](https://github.
 
 To test or to make screenshots without your real history, start the app with `-HistoryFolder PATH`, for example `open -n build/FMObjectClip.app --args -HistoryFolder ~/Desktop/demo-history`. The app then uses that folder in place of the real history: it reads and writes the entries, the folders and the settings there, and the safety backups of a restore go to the `backups` folder next to it. A note under the list shows the path of the folder (`~` for your home folder), and **About fm-object-clip** shows the full path. A leading `~` is your home folder. With no argument, or an empty one, the app uses the real history. The CLI uses `--history DIR` for the same purpose.
 
+## Pins
+
+The index stores `"pinned": true` only on pinned clips. The optional `pinned-folders.json` file contains folder names. Pinning leaves `folders.json` unchanged. Backups include clip pins and `pinnedFolders`. Merge keeps existing folder settings and imports pins for new folders.
+
+```sh
+fmclip pin ID [ID ...]
+fmclip unpin ID [ID ...]
+fmclip pin --folder Invoicing 1 2
+fmclip unpin --no-folder 3
+fmclip folder pin Invoicing
+fmclip folder unpin Invoicing
+```
+
+Use `--archived` for numbers in the archive. A missing selector cancels the entire operation. JSON entries and folders include `pinned` as a boolean. Text rows mark pinned items with `pinned`. The CLI lists each clip once in its original order. Folder positions in `folder move` follow `folders`, with pinned folders first. A move must stay in its group.
+
 ## Entry order
 
 Every clip shows its current one-based place in its folder or in Uncategorized. The app numbers the full active folder before applying search or type filters. A clip shown as 2 keeps that number when a search hides clip 1. The archive view numbers its folders independently. Capture, deletion, archive, moves and drag operations can change which clip occupies a number. Use the entry ID when a reference must survive edits.

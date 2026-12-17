@@ -42,6 +42,15 @@ struct ClipInfo: View {
                                 name.onTapGesture(count: 2, perform: model.startRename)
                                     .help("Double-click to edit info")
                                 CopyNameButton(entry: entry)
+                                Button { model.togglePins([entry]) } label: {
+                                    Image(systemName: entry.isPinned ? "pin.fill" : "pin")
+                                        .resizable().scaledToFit().frame(width: 14, height: 14)
+                                        .foregroundStyle(entry.isPinned ? Color.accentColor : Color.secondary)
+                                        .frame(width: 18, height: 18)
+                                }
+                                .buttonStyle(.plain)
+                                .help(entry.isPinned ? "Unpin (Shift-Cmd-P)" : "Pin (Shift-Cmd-P)")
+                                .accessibilityLabel(entry.isPinned ? "Unpin" : "Pin")
                                 Spacer(minLength: 0)
                                 if model.isArchived(entry) {
                                     Label("Archived", systemImage: "archivebox")

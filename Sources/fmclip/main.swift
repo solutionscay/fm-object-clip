@@ -20,7 +20,7 @@ Write a FileMaker snippet:
 
 Read commands:
   list [--folder NAME | --no-folder] [--active | --archived] [--class C] [--search TEXT] [--limit N]
-                              active entries in app order by default; --archived selects the archive
+                              active entries in original folder order, once per clip; --archived selects the archive
                               last text column and JSON number: place in the full folder;
                               --search TEXT is the same as find-text
   find-name TEXT [--folder NAME | --no-folder] [--active | --archived] [--class C] [--limit N]
@@ -31,8 +31,7 @@ Read commands:
                               (any case); output as list
   show CLIP                   the data of one entry
   xml CLIP                    the stored XML bytes of the entry, to stdout
-  folders                     the folders, the number of entries in each, and "archived" for an
-                              archived folder
+  folders                     pinned folders first, with counts and archived or pinned marks
   info                        the FileMaker objects on the clipboard now
 
 Write commands:
@@ -49,6 +48,9 @@ Write commands:
   move ID FOLDER              move the entry to the folder (made if necessary)
   move ID --no-folder         take the entry out of its folder
   delete ID [ID ...]          delete the entries (all the IDs must exist, else nothing is deleted)
+  pin CLIP [CLIP ...]         mark clips for the Pinned section (all must exist)
+                              --json includes pinned on clips and folders
+  unpin CLIP [CLIP ...]       remove clip pins without moving clips
   archive ID [ID ...]         archive the entries: the app hides them until View > Show Archived;
                               the limit does not count them (all the IDs must exist)
   unarchive ID [ID ...]       put the entries back in the main list; an entry in an archived folder
@@ -58,6 +60,8 @@ Write commands:
   folder delete NAME          delete a folder; its entries go to the uncategorized group
   folder move NAME POSITION   move a folder to a position in the list (1 is the first); its entries stay in it
   folder archive NAME         archive a folder with all its entries
+  folder pin NAME             show the folder above unpinned folders
+  folder unpin NAME           restore its place in the folder list
   folder unarchive NAME       put an archived folder back in the main list
 
 Settings (settings.json in the history folder, shared with the app):
@@ -184,18 +188,21 @@ func entryJSON(_ e: HistoryEntry, _ store: HistoryStore, number: Int? = nil) -> 
         "fmFile": e.fmFile as Any? ?? NSNull(),
         "canonical": store.canonicalKey(for: e) as Any? ?? NSNull(),
         "archived": store.isArchived(e),
+        "pinned": e.isPinned,
     ]
     if let number { json["number"] = number }
     return json
 }
 
 func folderJSON(_ name: String, _ store: HistoryStore) -> [String: Any] {
-    ["name": name, "count": store.count(in: name), "archived": store.isFolderArchived(name)]
+    ["name": name, "count": store.count(in: name), "archived": store.isFolderArchived(name),
+     "pinned": store.pinnedFolders.contains(name)]
 }
 
 /// One line for a folder: the name, the number of entries, and "archived" for an archived folder.
 func folderLine(_ name: String, _ store: HistoryStore) -> String {
     "\(name)\t\(store.count(in: name))" + (store.isFolderArchived(name) ? "\tarchived" : "")
+        + (store.pinnedFolders.contains(name) ? "\tpinned" : "")
 }
 
 func printJSON(_ value: Any, pretty: Bool = true) {
@@ -211,6 +218,7 @@ func printJSON(_ value: Any, pretty: Bool = true) {
 func line(_ e: HistoryEntry, _ store: HistoryStore? = nil) -> String {
     var fields = [e.id, e.cls.rawValue, e.time, e.folder ?? "-", e.displayTitle].map(oneLine)
     if let store, store.isArchived(e) { fields.append("archived") }
+    if e.isPinned { fields.append("pinned") }
     return fields.joined(separator: "\t")
 }
 
@@ -258,8 +266,8 @@ func folderScope(_ args: Arguments, store: HistoryStore) throws -> HistoryStore.
     return args.flags.contains("--no-folder") ? .none : .any
 }
 
-func resolveClip(_ store: HistoryStore, _ args: Arguments) throws -> NumberedEntry {
-    let value = args.positional[1]
+func resolveClip(_ store: HistoryStore, _ args: Arguments, selector: String? = nil) throws -> NumberedEntry {
+    let value = selector ?? args.positional[1]
     let scope = try folderScope(args, store: store)
     if scope == .any {
         guard let entry = store.entry(id: value),
@@ -407,8 +415,8 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
     case "folders":
         try need(args, 1, "folders")
         let store = try openStore(args)
-        if args.json { printJSON(store.folders.map { folderJSON($0, store) }) } else {
-            store.folders.forEach { print(folderLine($0, store)) }
+        if args.json { printJSON(store.displayedFolders.map { folderJSON($0, store) }) } else {
+            store.displayedFolders.forEach { print(folderLine($0, store)) }
         }
 
     case "info":
@@ -492,6 +500,21 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         let gone = try store.delete(ids: ids)
         if args.json { printJSON(before) } else { gone.forEach { print("deleted\t\(line($0))") } }
 
+    case "pin", "unpin":
+        guard p.count >= 2 else { throw fail(.usage, "usage: fmclip \(p[0]) CLIP [CLIP ...]") }
+        let store = try openStore(args)
+        let ids: [String]
+        if try folderScope(args, store: store) == .any {
+            ids = Array(p.dropFirst())
+        } else {
+            ids = try p.dropFirst().map { try resolveClip(store, args, selector: $0).entry.id }
+        }
+        do { try store.setPinned(ids: ids, p[0] == "pin") }
+        catch let missing as HistoryStore.MissingClip { throw fail(.notFound, missing.localizedDescription) }
+        let result = ids.compactMap { store.entry(id: $0) }
+        if args.json { printJSON(result.map { entryJSON($0, store) }) }
+        else { result.forEach { print(line($0, store)) } }
+
     case "archive", "unarchive":
         guard p.count >= 2 else { throw fail(.usage, "usage: fmclip \(p[0]) ID [ID ...]") }
         let store = try openStore(args)
@@ -524,7 +547,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         }
 
     case "folder":
-        guard p.count >= 2 else { throw fail(.usage, "usage: fmclip folder new NAME | rename OLD NEW | delete NAME | move NAME POSITION | archive NAME | unarchive NAME") }
+        guard p.count >= 2 else { throw fail(.usage, "usage: fmclip folder new NAME | rename OLD NEW | delete NAME | move NAME POSITION | pin NAME | unpin NAME | archive NAME | unarchive NAME") }
         let store = try openStore(args)
         do {
             switch p[1] {
@@ -552,16 +575,27 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
             case "move":
                 try need(args, 4, "folder move NAME POSITION")
                 guard let position = Int(p[3]), position >= 1 else { throw fail(.usage, "POSITION needs a number of 1 or more") }
-                let order = try store.moveFolder(p[2], to: position - 1)
+                guard let current = store.existingFolder(p[2]) else { throw HistoryStore.FolderError.notFound(p[2]) }
+                let target = store.displayedFolders[min(position, store.folders.count) - 1]
+                guard store.pinnedFolders.contains(current) == store.pinnedFolders.contains(target),
+                      let index = store.folders.firstIndex(of: target) else {
+                    throw fail(.usage, "a folder can move only within its pin group")
+                }
+                try store.moveFolder(current, to: index, withinPinGroup: true)
+                let order = store.displayedFolders
                 if args.json { printJSON(order.map { folderJSON($0, store) }) } else {
                     order.forEach { print(folderLine($0, store)) }
                 }
+            case "pin", "unpin":
+                try need(args, 3, "folder \(p[1]) NAME")
+                let name = try store.setFolderPinned(p[2], p[1] == "pin")
+                if args.json { printJSON(folderJSON(name, store)) } else { print(folderLine(name, store)) }
             case "archive", "unarchive":
                 try need(args, 3, "folder \(p[1]) NAME")
                 let name = try store.setFolderArchived(p[2], p[1] == "archive")
                 if args.json { printJSON(folderJSON(name, store)) } else { print(folderLine(name, store)) }
             default:
-                throw fail(.usage, "unknown folder command \(p[1]); use new, rename, delete, move, archive or unarchive")
+                throw fail(.usage, "unknown folder command \(p[1]); use new, rename, delete, move, pin, unpin, archive or unarchive")
             }
         } catch let error as HistoryStore.FolderError {
             switch error {

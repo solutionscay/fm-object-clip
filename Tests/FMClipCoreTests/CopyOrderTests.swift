@@ -260,6 +260,7 @@ final class CopyOrderTests: XCTestCase {
         for row in rows {
             switch row.kind {
             case .folder(let n, _, _): inside = n == name
+            case .pinned, .shortcut: break
             case .noFolder: inside = name == ""
             case .entry(let e, _): if inside { names.append(e.entry.displayTitle) }
             }

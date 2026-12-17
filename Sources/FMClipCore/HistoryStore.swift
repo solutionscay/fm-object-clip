@@ -33,6 +33,8 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     /// True when the user archived the entry. Nil (not in the index) when the entry is not archived. An entry in an
     /// archived folder is also archived (see `HistoryStore.isArchived`), with no value here.
     public var archived: Bool? = nil
+    public var pinned: Bool? = nil
+    public var isPinned: Bool { pinned == true }
 
     /// The title to show: the name if the entry has one, else the automatic title.
     public var displayTitle: String { name ?? title }
@@ -49,7 +51,7 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     public var isArchivedEntry: Bool { archived == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, cls = "class", time, title, titleVersion, sha256, source, name, fmFile, folder, canonical, archived, position
+        case id, cls = "class", time, title, titleVersion, sha256, source, name, fmFile, folder, canonical, archived, pinned, position
     }
 }
 
@@ -107,19 +109,21 @@ public final class HistoryStore {
     public let folder: URL
     /// A fixed limit for the uncategorized entries (tests), or nil to use `uncategorizedLimit` from `settings.json`.
     var fixedLimit: Int?
-    /// The maximum number of uncategorized entries (entries in no folder). When a change goes over the limit, the
-    /// store deletes the oldest uncategorized entries. Entries in folders do not count, and the store never deletes them.
+    /// The limit applies to active, unpinned clips in no folder. The oldest eligible clips go first.
     public var limit: Int { fixedLimit ?? settings.uncategorizedLimit }
     public internal(set) var entries: [HistoryEntry] = []
     /// The folders, in the order of the user (new folders at the end). Folders are flat.
     public internal(set) var folders: [String] = []
-    /// The archived folders, a subset of `folders`. The file `archived-folders.json` keeps them. A separate file, so
-    /// that `folders.json` keeps its format for earlier versions of the app and the CLI.
+    /// Separate lists keep the folders.json format compatible with earlier versions.
+    public internal(set) var pinnedFolders: [String] = []
+    public var displayedFolders: [String] { FolderOrder.pinnedFirst(folders, pinned: Set(pinnedFolders)) }
+
     public internal(set) var archivedFolders: [String] = []
     /// The messages of the repair at open, for example an `.xml` file with no index entry.
     public private(set) var repairLog: [String] = []
 
     private var indexURL: URL { folder.appendingPathComponent("index.json") }
+    private var pinnedFoldersURL: URL { folder.appendingPathComponent("pinned-folders.json") }
     private var foldersURL: URL { folder.appendingPathComponent("folders.json") }
     private var archivedFoldersURL: URL { folder.appendingPathComponent("archived-folders.json") }
     private var lockURL: URL { folder.appendingPathComponent(".lock") }
@@ -176,6 +180,12 @@ public final class HistoryStore {
             archivedFolders = names.filter { folders.contains($0) }
         } else {
             archivedFolders = []
+        }
+        if let data = try? Data(contentsOf: pinnedFoldersURL), !data.isEmpty,
+           let names = try? JSONDecoder().decode([String].self, from: data) {
+            pinnedFolders = Self.unique(names).filter { folders.contains($0) }
+        } else {
+            pinnedFolders = []
         }
     }
 
@@ -352,7 +362,7 @@ public final class HistoryStore {
         guard excess > 0 else { return [] }
         return Array(entries.indices.reversed().lazy.filter { i in
             let entry = self.entries[i]
-            return entry.folder == nil && !entry.isArchivedEntry && !keep.contains(entry.id)
+            return entry.folder == nil && !entry.isArchivedEntry && !entry.isPinned && !keep.contains(entry.id)
         }.prefix(excess))
     }
 
@@ -366,10 +376,10 @@ public final class HistoryStore {
             .contains { $0.caseInsensitiveCompare(name) == .orderedSame }
     }
 
-    /// The number of uncategorized entries (entries in no folder that are not archived). The limit counts them.
+    /// Only active, unpinned entries in no folder count toward the limit.
     /// Archived entries do not count, and the store never deletes them.
     public var uncategorizedCount: Int {
-        entries.reduce(0) { $0 + ($1.folder == nil && !$1.isArchivedEntry ? 1 : 0) }
+        entries.reduce(0) { $0 + ($1.folder == nil && !$1.isArchivedEntry && !$1.isPinned ? 1 : 0) }
     }
 
     /// Gives the entry a name. An empty name removes the name, and the entry shows its automatic title again.
@@ -625,6 +635,10 @@ public final class HistoryStore {
                 entries[i].folder = clean
                 entries[i].position = position
             }
+            if let i = pinnedFolders.firstIndex(of: current) {
+                pinnedFolders[i] = clean
+                try savePinnedFolders()
+            }
             if let a = archivedFolders.firstIndex(of: current) {
                 archivedFolders[a] = clean
                 try saveArchivedFolders()
@@ -653,6 +667,10 @@ public final class HistoryStore {
                 archivedFolders.removeAll { $0 == current }
                 try saveArchivedFolders()
             }
+            if pinnedFolders.contains(current) {
+                pinnedFolders.removeAll { $0 == current }
+                try savePinnedFolders()
+            }
             trimToLimit(keep: moved)  // a folder delete never deletes the entries of the folder
             try saveFolders()
             try saveIndex()
@@ -663,9 +681,23 @@ public final class HistoryStore {
     /// Moves a folder to a new position in the folder list (0 is the first) and returns the new list. An index out of
     /// range goes to the nearest end. The entries do not change: they stay in their folders.
     @discardableResult
-    public func moveFolder(_ name: String, to index: Int) throws -> [String] {
+    public func moveFolder(_ name: String, to index: Int, withinPinGroup: Bool = false) throws -> [String] {
         try withLock {
-            guard let order = FolderOrder.moved(folders, name, to: index) else { throw FolderError.notFound(name) }
+            guard let current = existingFolder(name) else { throw FolderError.notFound(name) }
+            let order: [String]
+            if withinPinGroup && !pinnedFolders.isEmpty {
+                let group = FolderOrder.peers(folders, of: current, pinned: Set(pinnedFolders))
+                guard folders.indices.contains(index), let to = group.firstIndex(of: folders[index]),
+                      let moved = FolderOrder.moved(group, current, to: to) else { return folders }
+                let members = Set(group)
+                var result = folders
+                let slots = folders.indices.filter { members.contains(folders[$0]) }
+                for (slot, folder) in zip(slots, moved) { result[slot] = folder }
+                order = result
+            } else {
+                guard let moved = FolderOrder.moved(folders, current, to: index) else { throw FolderError.notFound(name) }
+                order = moved
+            }
             if order != folders {
                 folders = order
                 try saveFolders()
@@ -677,6 +709,50 @@ public final class HistoryStore {
     /// The number of entries in the folder.
     public func count(in folder: String) -> Int {
         entries.filter { $0.folder == folder }.count
+    }
+
+    /// Validate every ID against the locked snapshot before changing any of them.
+    public struct MissingClip: LocalizedError {
+        public let id: String
+        public var errorDescription: String? { "no entry with the id \(id); nothing changed" }
+    }
+
+    @discardableResult
+    public func setPinned(ids: [String], _ pinned: Bool) throws -> [HistoryEntry] {
+        try withLock {
+            let wanted = Set(ids)
+            let indices = entries.indices.filter { wanted.contains(entries[$0].id) }
+            if let missing = wanted.subtracting(indices.map { entries[$0].id }).first {
+                throw MissingClip(id: missing)
+            }
+            let changed = indices.filter { entries[$0].isPinned != pinned }
+            for i in changed { entries[i].pinned = pinned ? true : nil }
+            if !changed.isEmpty { try saveIndex() }
+            return changed.map { entries[$0] }
+        }
+    }
+
+    @discardableResult
+    public func setFolderPinned(_ name: String, _ pinned: Bool) throws -> String {
+        try withLock {
+            guard let current = existingFolder(name) else { throw FolderError.notFound(name) }
+            if pinnedFolders.contains(current) != pinned {
+                if pinned { pinnedFolders.append(current) }
+                else { pinnedFolders.removeAll { $0 == current } }
+                try savePinnedFolders()
+            }
+            return current
+        }
+    }
+
+    func savePinnedFolders() throws {
+        if pinnedFolders.isEmpty {
+            if FileManager.default.fileExists(atPath: pinnedFoldersURL.path) {
+                try FileManager.default.removeItem(at: pinnedFoldersURL)
+            }
+        } else {
+            try JSONEncoder().encode(pinnedFolders).write(to: pinnedFoldersURL, options: .atomic)
+        }
     }
 
     // MARK: - Archive

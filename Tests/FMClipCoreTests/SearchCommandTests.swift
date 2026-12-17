@@ -147,6 +147,28 @@ final class SearchCommandTests: XCTestCase {
         XCTAssertTrue(try result(["show", id])["fmFile"] is NSNull)
     }
 
+    func testPinCommandsAndJSON() throws {
+        let (_, step, field) = try makeStore()
+        func flag(_ args: [String]) throws -> Bool {
+            let (status, data) = try runCLI(args + ["--json"])
+            XCTAssertEqual(status, 0)
+            let value = try JSONSerialization.jsonObject(with: data)
+            let row = (value as? [[String: Any]])?.first ?? value as? [String: Any]
+            return try XCTUnwrap(row?["pinned"] as? Bool)
+        }
+        XCTAssertNotEqual(try runCLI(["pin", step.id, "missing"]).0, 0)
+        XCTAssertFalse(try flag(["show", step.id]))
+        XCTAssertTrue(try flag(["pin", step.id, field.id]))
+        XCTAssertTrue(try flag(["list"]))
+        XCTAssertTrue(try flag(["find-name", "Invoice"]))
+        XCTAssertTrue(try flag(["find-text", "zebrafish"]))
+        XCTAssertFalse(try flag(["unpin", "--folder", "Invoicing", "1"]))
+        XCTAssertFalse(try flag(["unpin", step.id, field.id]))
+        XCTAssertTrue(try flag(["folder", "pin", "Invoicing"]))
+        XCTAssertTrue(try flag(["folders"]))
+        XCTAssertFalse(try flag(["folder", "unpin", "Invoicing"]))
+    }
+
     private func runCLI(_ args: [String]) throws -> (Int32, Data) {
         let process = Process()
         process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()

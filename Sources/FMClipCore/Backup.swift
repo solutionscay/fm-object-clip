@@ -4,7 +4,7 @@ import Foundation
 /// and the settings. The file is UTF-8 JSON, pretty-printed, with sorted keys:
 ///
 ///     { "format": "fm-object-clip-backup", "version": 1, "created": "<ISO time>",
-///       "folders": [...], "archivedFolders": [...], "settings": { ... } or null,
+///       "folders": [...], "archivedFolders": [...], "pinnedFolders": [...], "settings": { ... } or null,
 ///       "entries": [ { <the fields of index.json>, "data": "<base64 of the XML bytes>" }, ... ] }
 ///
 /// The entries are in the order of the index (newest first). The XML is base64, so the bytes stay exact and the
@@ -30,14 +30,16 @@ public struct Backup {
     public var folders: [String]
     /// The archived folders, a subset of `folders`.
     public var archivedFolders: [String]
+    public var pinnedFolders: [String]
     /// The object of `settings.json`, or nil if the history has no settings file. The backup does not look at its keys.
     public var settings: [String: Any]?
     public var items: [Item]
 
-    public init(created: String, folders: [String], archivedFolders: [String] = [], settings: [String: Any]?, items: [Item]) {
+    public init(created: String, folders: [String], archivedFolders: [String] = [], pinnedFolders: [String] = [], settings: [String: Any]?, items: [Item]) {
         self.created = created
         self.folders = folders
         self.archivedFolders = archivedFolders
+        self.pinnedFolders = pinnedFolders
         self.settings = settings
         self.items = items
     }
@@ -103,6 +105,7 @@ public struct Backup {
             "created": created,
             "folders": folders,
             "archivedFolders": archivedFolders,
+            "pinnedFolders": pinnedFolders,
             "settings": settings as Any? ?? NSNull(),
             "entries": list,
         ]
@@ -147,6 +150,12 @@ public struct Backup {
         case let list as [String]: archivedFolders = list
         default: throw BackupError.notBackup("the archived folders are not a list of names")
         }
+        let pinnedFolders: [String]
+        switch root["pinnedFolders"] {
+        case nil, is NSNull: pinnedFolders = []
+        case let list as [String]: pinnedFolders = list
+        default: throw BackupError.notBackup("the pinned folders are not a list of names")
+        }
         var settings: [String: Any]?
         switch root["settings"] {
         case nil, is NSNull: settings = nil
@@ -178,7 +187,7 @@ public struct Backup {
             entry.canonical = Canonical.key(for: bytes)
             items.append(Item(entry: entry, data: bytes))
         }
-        return Backup(created: root["created"] as? String ?? "", folders: folders, archivedFolders: archivedFolders,
+        return Backup(created: root["created"] as? String ?? "", folders: folders, archivedFolders: archivedFolders, pinnedFolders: pinnedFolders,
                       settings: settings, items: items)
     }
 
@@ -231,7 +240,7 @@ extension HistoryStore {
         if let data = try? Data(contentsOf: SettingsStore.url(in: folder)) {
             settings = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         }
-        return Backup(created: Self.isoTime(now), folders: folders, archivedFolders: archivedFolders, settings: settings,
+        return Backup(created: Self.isoTime(now), folders: folders, archivedFolders: archivedFolders, pinnedFolders: pinnedFolders, settings: settings,
                       items: items)
     }
 
@@ -246,14 +255,17 @@ extension HistoryStore {
             var written: [URL] = []
             let oldFolders = folders
             let oldArchived = archivedFolders
+            let oldPinned = pinnedFolders
             do {
                 // A folder that the merge adds keeps its archive state from the backup. A folder that exists keeps its state.
                 let archivedInBackup = Set(backup.archivedFolders.compactMap { Self.cleanName($0)?.lowercased() })
+                let pinnedInBackup = Set(backup.pinnedFolders.compactMap { Self.cleanName($0)?.lowercased() })
                 func folderName(_ name: String?) -> String? {
                     guard let clean = Self.cleanName(name) else { return nil }
                     if let existing = existingFolder(clean) { return existing }
                     folders.append(clean)
                     if archivedInBackup.contains(clean.lowercased()) { archivedFolders.append(clean) }
+                    if pinnedInBackup.contains(clean.lowercased()) { pinnedFolders.append(clean) }
                     result.foldersAdded += 1
                     return clean
                 }
@@ -286,6 +298,7 @@ extension HistoryStore {
                 if result.foldersAdded > 0 {
                     try saveFolders()
                     if archivedFolders != oldArchived { try saveArchivedFolders() }
+                    if pinnedFolders != oldPinned { try savePinnedFolders() }
                 }
                 if result.added > 0 { try saveIndex() }
             } catch {
@@ -293,7 +306,8 @@ extension HistoryStore {
                 for url in written { try? FileManager.default.removeItem(at: url) }
                 folders = oldFolders
                 archivedFolders = oldArchived
-                if result.foldersAdded > 0 { try? saveFolders(); try? saveArchivedFolders() }
+                pinnedFolders = oldPinned
+                if result.foldersAdded > 0 { try? saveFolders(); try? saveArchivedFolders(); try? savePinnedFolders() }
                 try? reload()
                 throw error
             }
@@ -320,6 +334,7 @@ extension HistoryStore {
             let oldEntries = entries
             let oldFolders = folders
             let oldArchived = archivedFolders
+            let oldPinned = pinnedFolders
 
             // The old bytes, to put back if a step fails.
             var restoreFiles: [(URL, Data?)] = []
@@ -345,8 +360,11 @@ extension HistoryStore {
                 folders = newFolders
                 try saveFolders()
                 let archivedNames = Set(backup.archivedFolders.compactMap { Self.cleanName($0) })
+                let pinnedNames = Set(backup.pinnedFolders.compactMap { Self.cleanName($0) })
                 archivedFolders = newFolders.filter { archivedNames.contains($0) }
+                pinnedFolders = newFolders.filter { pinnedNames.contains($0) }
                 try saveArchivedFolders()
+                try savePinnedFolders()
                 entries = newEntries
                 try saveIndex()  // the commit point
             } catch {
@@ -356,8 +374,10 @@ extension HistoryStore {
                 entries = oldEntries
                 folders = oldFolders
                 archivedFolders = oldArchived
+                pinnedFolders = oldPinned
                 try? saveFolders()
                 try? saveArchivedFolders()
+                try? savePinnedFolders()
                 throw error
             }
             // Remove the XML files that the new index does not use. Compare without case: on a case-insensitive volume
@@ -468,6 +488,6 @@ extension HistoryEntry {
     /// The same entry with another id.
     func withID(_ id: String) -> HistoryEntry {
         HistoryEntry(id: id, cls: cls, time: time, title: title, titleVersion: titleVersion, sha256: sha256,
-                     source: source, fmFile: fmFile, name: name, folder: folder, position: position, canonical: canonical, archived: archived)
+                     source: source, fmFile: fmFile, name: name, folder: folder, position: position, canonical: canonical, archived: archived, pinned: pinned)
     }
 }
