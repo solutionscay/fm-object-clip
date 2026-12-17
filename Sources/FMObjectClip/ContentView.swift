@@ -585,7 +585,11 @@ struct EntryRow: View {
         }
         .padding(.horizontal, 8)
         .frame(height: Self.height)
-        .background(RowBackground(selected: selected, hover: hover, cornerRadius: 7))
+        .background {
+            // A reused row can see a selection change on insertion. Only animate its highlight.
+            RowBackground(selected: selected, hover: hover, cornerRadius: 7)
+                .animation(.easeOut(duration: 0.12), value: selected)
+        }
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .padding(.leading, indented ? Self.indent : 0)
         .padding(.vertical, 1)
@@ -609,7 +613,6 @@ struct EntryRow: View {
         .onDisappear { feedback.exit(.clip(entry.id)) }
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? model.uncategorizedName), Captured \(ContentView.displayTime(entry.time))")
-        .animation(.easeOut(duration: 0.12), value: selected)
         .animation(.easeOut(duration: 0.15), value: copied)
     }
 }
@@ -693,11 +696,8 @@ struct GroupRow: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture {
-            model.selection = nil
-            if let folder { model.selectedFolder = folder } else { model.selectedFolder = nil; model.selectedNoFolder = true }
+            model.toggleGroup(folder)
             model.focusList()
-            guard canToggle else { return }
-            if let folder { model.toggleFolder(folder) } else { model.noFolderExpanded.toggle() }
         }
         .contextMenu {
             if let folder {

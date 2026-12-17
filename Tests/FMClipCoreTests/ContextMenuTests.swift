@@ -32,6 +32,28 @@ final class ContextMenuTests: XCTestCase {
         return model
     }
 
+    func testReopeningGroupRestoresOnlyItsPreviousSelection() throws {
+        let model = makeModel()
+        let id = try XCTUnwrap(model.visibleIDs.first)
+        model.click(id, modifiers: [])
+        model.toggleGroup("Project RC")
+        XCTAssertEqual(model.selectedFolder, "Project RC")
+        XCTAssertFalse(model.canDeleteSelection)
+
+        model.toggleGroup("Project RC")
+        XCTAssertEqual(model.selected?.id, id)
+        XCTAssertNil(model.selectedFolder)
+
+        model.collapseCurrentGroup()
+        model.expandCurrentGroup()
+        XCTAssertEqual(model.selected?.id, id)
+
+        model.toggleGroup("Project RC")
+        model.toggleGroup("Target")
+        model.toggleGroup("Project RC")
+        XCTAssertNil(model.selection)
+    }
+
     func testEditInfoPreservesConcurrentChangesAndAllowsExplicitClears() throws {
         let model = makeModel()
         let id = try XCTUnwrap(model.visibleIDs.first)
