@@ -50,7 +50,7 @@ Later updates install from inside the app. Select **fm-object-clip > Check for U
 4. Drag entries onto a folder or Uncategorized to move them. Drop above or below another entry to set their order. A drag includes all selected entries when it starts on a selected row. The default limit is 500 active, unpinned entries in no folder. The app deletes the oldest of those entries when there are more.
 
 For whole scripts (`XMSC`), copy and paste in the Script Workspace script list. For script steps (`XMSS`), use the step editor.
-The sidebar badges are **Script** and **Steps**. Choose **View > Scripts** (Cmd+2) to show both.
+In the sidebar, each type has its own icon. The top bar and the hover card show the type name: **Script** (**Scripts** for more than one) or **Script Steps**. Choose **View > Scripts** (Cmd+2) to show both.
 
 ## Pins
 
