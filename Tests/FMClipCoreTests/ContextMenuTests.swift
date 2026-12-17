@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import FMClipCore
 @testable import FMObjectClip
@@ -177,5 +178,40 @@ final class ContextMenuTests: XCTestCase {
         model.contextRename(model.visibleIDs[0])
         XCTAssertNil(model.prompt)
         XCTAssertEqual(model.listSelection.count, 4)
+    }
+
+    /// The menu that AppKit opens for a right-click on a row.
+    private func rowMenu(_ model: AppModel, _ entry: HistoryEntry) throws -> NSMenu {
+        let view = NSHostingView(rootView: Color.gray.frame(width: 200, height: 40)
+            .contextMenu { EntryMenu(entry: entry) }.environmentObject(model))
+        view.frame = NSRect(x: 0, y: 0, width: 200, height: 40)
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: NSPoint(x: 100, y: 20), modifierFlags: [],
+                                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                     eventNumber: 0, clickCount: 1, pressure: 1))
+        let menu = try XCTUnwrap(view.menu(for: event))
+        menu.delegate?.menuNeedsUpdate?(menu)
+        return menu
+    }
+
+    /// The menu that opens shows the targets of now, and its items act on them.
+    func testTheRowMenuActsOnTheSelectionWhenItOpens() throws {
+        let model = makeModel()
+        let entry = try XCTUnwrap(model.filtered.first)
+        var menu = try rowMenu(model, entry)
+        XCTAssertNotNil(menu.item(withTitle: "Archive"))
+        XCTAssertEqual(menu.item(withTitle: "Edit Info…")?.isEnabled, true)
+
+        model.selectAll()
+        menu = try rowMenu(model, entry)
+        XCTAssertEqual(menu.item(withTitle: "Edit Info…")?.isEnabled, false)
+        undo.beginUndoGrouping()
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Archive 4 Entries"))
+        undo.endUndoGrouping()
+        XCTAssertEqual(store.entries.filter(\.isArchivedEntry).count, 4)
+        XCTAssertFalse(try XCTUnwrap(store.entries.first { $0.name == "Other" }).isArchivedEntry)
     }
 }
