@@ -31,7 +31,7 @@ Read commands:
                               (any case); output as list
   show CLIP                   the data of one entry
   xml CLIP                    the stored XML bytes of the entry, to stdout
-  folders                     pinned folders first, with counts and archived or pinned marks
+  folders                     pinned folders first, with counts and archive marks
   info                        the FileMaker objects on the clipboard now
 
 Write commands:
@@ -202,7 +202,6 @@ func folderJSON(_ name: String, _ store: HistoryStore) -> [String: Any] {
 /// One line for a folder: the name, the number of entries, and "archived" for an archived folder.
 func folderLine(_ name: String, _ store: HistoryStore) -> String {
     "\(name)\t\(store.count(in: name))" + (store.isFolderArchived(name) ? "\tarchived" : "")
-        + (store.pinnedFolders.contains(name) ? "\tpinned" : "")
 }
 
 func printJSON(_ value: Any, pretty: Bool = true) {
@@ -218,7 +217,6 @@ func printJSON(_ value: Any, pretty: Bool = true) {
 func line(_ e: HistoryEntry, _ store: HistoryStore? = nil) -> String {
     var fields = [e.id, e.cls.rawValue, e.time, e.folder ?? "-", e.displayTitle].map(oneLine)
     if let store, store.isArchived(e) { fields.append("archived") }
-    if e.isPinned { fields.append("pinned") }
     return fields.joined(separator: "\t")
 }
 
@@ -398,7 +396,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         if args.json {
             printJSON(entryJSON(e, store, number: clip.number))
         } else {
-            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) where k != "fmFile" {
+            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) where k != "fmFile" && k != "pinned" {
                 print("\(k): \(v is NSNull ? "-" : "\(v)")")
             }
         }
@@ -581,7 +579,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
                       let index = store.folders.firstIndex(of: target) else {
                     throw fail(.usage, "a folder can move only within its pin group")
                 }
-                try store.moveFolder(current, to: index, withinPinGroup: true)
+                try store.moveFolder(current, to: index)
                 let order = store.displayedFolders
                 if args.json { printJSON(order.map { folderJSON($0, store) }) } else {
                     order.forEach { print(folderLine($0, store)) }

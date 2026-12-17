@@ -3,7 +3,7 @@ import Foundation
 
 extension AppModel {
     func folderPeers(_ name: String) -> [String] {
-        showArchived ? orderedFolders : FolderOrder.peers(orderedFolders, of: name, pinned: Set(pinnedFolders))
+        FolderOrder.peers(orderedFolders, of: name, pinned: Set(pinnedFolders))
     }
 
     func pinTitle(_ clips: [HistoryEntry]) -> String {
@@ -27,14 +27,12 @@ extension AppModel {
         setPins(clips.map(\.id), pinned: clips.contains { !$0.isPinned })
     }
 
-    private func setPins(_ ids: [String], pinned: Bool) {
+    func setPins(_ ids: [String], pinned: Bool) {
         guard let store, !ids.isEmpty else { return }
         do {
-            let changed = try store.setPinned(ids: ids, pinned).map(\.id)
+            let undo = try store.setPinned(ids: ids, pinned)
             refresh()
-            guard !changed.isEmpty else { return }
-            undoManager?.registerUndo(withTarget: self) { $0.setPins(changed, pinned: !pinned) }
-            undoManager?.setActionName(pinned ? "Pin" : "Unpin")
+            registerPlacementUndo(undo, ids: [], name: pinned ? "Pin" : "Unpin")
         } catch { errorMessage = error.localizedDescription }
     }
 

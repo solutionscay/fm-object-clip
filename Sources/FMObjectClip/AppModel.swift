@@ -691,7 +691,7 @@ final class AppModel: ObservableObject {
                 try store.makeFolder(name)
                 try store.insert(items.filter { store.entry(id: $0.0.id) == nil })  // the entries that the limit deleted
                 try store.restoreArchiveState(items.map { HistoryStore.ArchiveState(id: $0.0.id, folder: name, archived: $0.0.archived) })
-                try store.moveFolder(name, to: index)
+                try store.moveFolder(name, to: index, withinPinGroup: false)
                 if pinned { try store.setFolderPinned(name, true) }
                 if archived { try store.setFolderArchived(name, true) }
             } catch { errorMessage = "Cannot put the folder back: \(error.localizedDescription)" }
@@ -706,7 +706,7 @@ final class AppModel: ObservableObject {
     /// Edit > Undo (Cmd+Z) puts the folder back at its old position.
     func moveFolder(_ name: String, to index: Int) {
         guard let store, let from = store.folders.firstIndex(of: name) else { return }
-        do { try store.moveFolder(name, to: index, withinPinGroup: !showArchived) } catch { errorMessage = error.localizedDescription }
+        do { try store.moveFolder(name, to: index) } catch { errorMessage = error.localizedDescription }
         refresh()
         guard let to = folders.firstIndex(of: name), to != from else { return }
         undoManager?.registerUndo(withTarget: self) { model in model.moveFolder(name, to: from) }
@@ -790,7 +790,7 @@ final class AppModel: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    private func registerPlacementUndo(_ undo: HistoryStore.PlacementUndo, ids: Set<String>, name: String) {
+    func registerPlacementUndo(_ undo: HistoryStore.PlacementUndo, ids: Set<String>, name: String) {
         guard !undo.isEmpty, let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { model in
             guard let store = model.store else { return }
@@ -798,7 +798,7 @@ final class AppModel: ObservableObject {
                 let inverse = try store.restorePlacement(undo, keeping: ids)
                 model.animated {
                     model.refresh()
-                    model.revealEntries(ids)
+                    if !ids.isEmpty { model.revealEntries(ids) }
                 }
                 model.registerPlacementUndo(inverse, ids: ids, name: name)
             } catch { model.errorMessage = error.localizedDescription }

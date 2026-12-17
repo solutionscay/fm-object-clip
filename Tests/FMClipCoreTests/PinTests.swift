@@ -49,6 +49,76 @@ final class PinTests: XCTestCase {
         XCTAssertTrue(try add("Keep").isPinned)
     }
 
+    func testUnpinTrimsAndUndoRestoresPayloadAndPin() throws {
+        let oldest = try add("Old")
+        let xml = try store.data(for: oldest)
+        try store.setPinned(ids: [oldest.id], true)
+        _ = try add("Second")
+        _ = try add("Third")
+        let model = AppModel(store: store, watch: false)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        model.undoManager = undo
+        undo.beginUndoGrouping()
+        model.togglePins([try XCTUnwrap(store.entry(id: oldest.id))])
+        undo.endUndoGrouping()
+        XCTAssertNil(try HistoryStore(folder: root).entry(id: oldest.id))
+        XCTAssertEqual(store.uncategorizedCount, 2)
+        undo.undo()
+        let restored = try XCTUnwrap(store.entry(id: oldest.id))
+        XCTAssertTrue(restored.isPinned)
+        XCTAssertEqual(try store.data(for: restored), xml)
+        undo.redo()
+        XCTAssertNil(store.entry(id: oldest.id))
+    }
+
+    func testUnpinCanTrimAnotherClip() throws {
+        let oldest = try add("Old")
+        let newer = try add("New")
+        try store.setPinned(ids: [newer.id], true)
+        _ = try add("Last")
+        let undo = try store.setPinned(ids: [newer.id], false)
+        XCTAssertNil(store.entry(id: oldest.id))
+        _ = try store.restorePlacement(undo, keeping: [])
+        XCTAssertEqual(store.entry(id: oldest.id), oldest)
+        XCTAssertTrue(try XCTUnwrap(store.entry(id: newer.id)).isPinned)
+    }
+
+    func testOrphanPinCannotAttachToReusedName() throws {
+        try store.makeFolder("Keep")
+        let pins = root.appendingPathComponent("pinned-folders.json")
+        try Data(#"["Keep","Orphan","Renamed"]"#.utf8).write(to: pins)
+        try store.makeFolder("Orphan")
+        try store.renameFolder("Orphan", to: "Renamed")
+        XCTAssertEqual(try HistoryStore(folder: root).pinnedFolders, ["Keep"])
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(contentsOf: pins)), ["Keep"])
+    }
+
+    func testArchiveMovesStayAmongPeers() throws {
+        for name in ["A", "B", "C"] {
+            try store.makeFolder(name)
+            try store.setFolderArchived(name, true)
+        }
+        try store.setFolderPinned("B", true)
+        let model = AppModel(store: store, watch: false)
+        model.showArchived = true
+        XCTAssertFalse(model.canMoveFolder("B", by: -1))
+        XCTAssertFalse(model.canMoveFolder("B", by: 1))
+        XCTAssertNil(FolderOrder.dropIndex(folders: model.folders, dragged: "B", target: "A",
+                                           after: false, pinned: Set(model.pinnedFolders)))
+        model.moveFolder("B", to: 0)
+        XCTAssertEqual(store.folders, ["A", "B", "C"])
+        model.moveFolder("C", by: -1)
+        XCTAssertEqual(store.folders, ["C", "B", "A"])
+    }
+
+    func testPinnedHeaderCannotCollideWithRestoredID() throws {
+        var clip = try add("Script", folder: "Work").withID("pinned")
+        clip.pinned = true
+        let rows = HistoryTree.rows(entries: [clip], folders: ["Work"], expanded: ["Work"], active: false) { _ in true }
+        XCTAssertEqual(rows.prefix(4).map(\.id), ["section:pinned", "pin:pinned", "folder:Work", "pinned"])
+    }
+
     func testBackupMergeAndReplace() throws {
         let clip = try add("Keep", folder: "Work")
         try store.setPinned(ids: [clip.id], true)
@@ -73,7 +143,7 @@ final class PinTests: XCTestCase {
         try store.setFolderPinned("B", true)
         let model = AppModel(store: store, watch: false, defaults: UserDefaults(suiteName: UUID().uuidString)!)
         model.expandedFolders = ["A", "B"]
-        XCTAssertEqual(model.rows.prefix(4).map(\.id), ["pinned", "pin:" + two.id, "pin:" + ten.id, "folder:B"])
+        XCTAssertEqual(model.rows.prefix(4).map(\.id), ["section:pinned", "pin:" + two.id, "pin:" + ten.id, "folder:B"])
         XCTAssertEqual(model.visibleIDs, [two.id, ten.id, other.id])
         model.click(two.id, modifiers: [])
         model.moveSelection(by: 1, extend: false)
@@ -82,9 +152,9 @@ final class PinTests: XCTestCase {
         XCTAssertEqual(model.selectedEntries.count, 3)
         model.pinnedExpanded = false
         model.search = "Report 2"
-        XCTAssertEqual(model.rows.map(\.id), ["pinned", "pin:" + two.id, "folder:B", two.id])
+        XCTAssertEqual(model.rows.map(\.id), ["section:pinned", "pin:" + two.id, "folder:B", two.id])
         model.search = "Other"
-        XCTAssertFalse(model.rows.map(\.id).contains("pinned"))
+        XCTAssertFalse(model.rows.map(\.id).contains("section:pinned"))
         model.search = ""
         model.filter = .XMFD
         XCTAssertTrue(model.rows.isEmpty)
@@ -92,7 +162,7 @@ final class PinTests: XCTestCase {
         try store.setFolderArchived("B", true)
         model.refresh()
         model.showArchived = true
-        XCTAssertFalse(model.rows.map(\.id).contains("pinned"))
+        XCTAssertFalse(model.rows.map(\.id).contains("section:pinned"))
         XCTAssertEqual(model.filtered.map(\.id), [two.id])
         XCTAssertTrue(model.filtered[0].isPinned)
     }
@@ -146,16 +216,16 @@ final class PinTests: XCTestCase {
         let cli = try HistoryStore(folder: root)
         try cli.setPinned(ids: [entry.id], true)
         XCTAssertTrue(model.reloadFromDisk())
-        XCTAssertEqual(model.rows.first?.id, "pinned")
+        XCTAssertEqual(model.rows.first?.id, "section:pinned")
         model.pinnedExpanded = false
         XCTAssertFalse(AppModel(store: store, watch: false, defaults: defaults).pinnedExpanded)
         XCTAssertFalse(model.rows.contains { $0.id == "pin:" + entry.id })
         try cli.setArchived(ids: [entry.id], true)
         XCTAssertTrue(model.reloadFromDisk())
-        XCTAssertFalse(model.rows.contains { $0.id == "pinned" })
+        XCTAssertFalse(model.rows.contains { $0.id == "section:pinned" })
         try cli.setArchived(ids: [entry.id], false)
         XCTAssertTrue(model.reloadFromDisk())
-        XCTAssertEqual(model.rows.first?.id, "pinned")
+        XCTAssertEqual(model.rows.first?.id, "section:pinned")
     }
 
     func testMixedPinUndoAndDelete() throws {

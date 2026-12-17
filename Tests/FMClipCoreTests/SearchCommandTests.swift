@@ -147,6 +147,21 @@ final class SearchCommandTests: XCTestCase {
         XCTAssertTrue(try result(["show", id])["fmFile"] is NSNull)
     }
 
+    func testPinMetadataDoesNotChangeTextOutput() throws {
+        let (store, step, field) = try makeStore()
+        let commands = [["show", step.id], ["list"], ["find-name", "Invoice"], ["find-text", "zebrafish"], ["folders"]]
+        func output(_ args: [String]) throws -> Data {
+            let (status, data) = try runCLI(args)
+            XCTAssertEqual(status, 0)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("pinned"))
+            return data
+        }
+        let before = try commands.map(output)
+        try store.setPinned(ids: [step.id, field.id], true)
+        try store.setFolderPinned("Invoicing", true)
+        XCTAssertEqual(try commands.map(output), before)
+    }
+
     func testPinCommandsAndJSON() throws {
         let (_, step, field) = try makeStore()
         func flag(_ args: [String]) throws -> Bool {

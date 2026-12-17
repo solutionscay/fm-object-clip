@@ -106,7 +106,7 @@ fmclip folder pin Invoicing
 fmclip folder unpin Invoicing
 ```
 
-Use `--archived` for numbers in the archive. A missing selector cancels the entire operation. JSON entries and folders include `pinned` as a boolean. Text rows mark pinned items with `pinned`. The CLI lists each clip once in its original order. Folder positions in `folder move` follow `folders`, with pinned folders first. A move must stay in its group.
+Use `--archived` for numbers in the archive. A missing selector cancels the entire operation. JSON entries and folders include `pinned` as a boolean. Pin metadata appears only in JSON. The CLI lists each clip once in its original order. Folder positions in `folder move` follow `folders`, with pinned folders first. A move must stay in its group.
 
 ## Entry order
 

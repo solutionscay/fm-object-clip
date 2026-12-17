@@ -25,7 +25,7 @@ public struct TreeRow: Identifiable, Equatable, Sendable {
     public var id: String {
         switch kind {
         case .folder(let name, _, _): return "folder:" + name
-        case .pinned: return "pinned"
+        case .pinned: return "section:pinned"
         case .shortcut(let e): return "pin:" + e.id
         case .noFolder: return "no-folder"
         case .entry(let e, _): return e.entry.id

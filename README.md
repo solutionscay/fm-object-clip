@@ -56,7 +56,7 @@ The sidebar badges are **Script** and **Steps**. Choose **View > Scripts** (Cmd+
 
 Choose **Pin** on a clip or **Pin Folder** on a folder. You can also use **File** > **Pin** (Shift-Cmd-P) or the pin button next to Copy Name. Use the same command again to unpin. Undo works for either change.
 
-A pinned clip keeps its folder and number. The **Pinned** section shows it again in name order. Both rows select the same clip. **Delete** removes the clip from history. **Unpin** removes only the shortcut. Search and type filters also apply to Pinned. The archive keeps the marks and hides the section.
+A pinned clip keeps its folder and number. The **Pinned** section shows it again in name order. Both rows select the same clip. **Delete** removes the clip from history. **Unpin** removes the shortcut and reapplies the Uncategorized limit. Undo restores any clips trimmed by that change. Search and type filters also apply to Pinned. The archive keeps the marks and hides the section.
 
 Pinned folders appear first. Drag folders within each group. Unpinning a folder returns it to its place in the saved order. Pinned clips in Uncategorized are exempt from the limit.
 

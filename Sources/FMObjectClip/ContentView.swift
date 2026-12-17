@@ -116,7 +116,7 @@ struct ContentView: View {
         .overlayPreferenceValue(HoverAnchor.self) { anchor in
             GeometryReader { geo in
                 if let anchor, let cardID, cardID == hoverID,
-                   let entry = model.rows.first(where: { $0.id == cardID })?.entry {
+                   let id = model.hoveredEntry, let entry = model.store?.entry(id: id) {
                     let top = geo[anchor].minY - 8
                     ClipInfo(entry: entry, stacked: true)
                         .alignmentGuide(.top) { size in -max(0, min(top, geo.size.height - size.height)) }
@@ -260,8 +260,8 @@ struct ContentView: View {
                 Button("Copy \(entry.cls.objectName)") { model.contextCopy(entry.id) }.disabled(many)
                 Button("Copy Name") { model.contextCopyName(entry.id) }.disabled(many)
                 Divider()
-                Button(model.pinTitle(model.contextTargets(for: entry.id))) {
-                    model.togglePins(model.contextTargets(for: entry.id))
+                Button(entry.isPinned ? "Unpin" : "Pin") {
+                    model.setPins(model.contextTargets(for: entry.id).map(\.id), pinned: !entry.isPinned)
                 }
                 Button("Edit Info…") { model.contextRename(entry.id) }.disabled(many)
                 Menu("FileMaker File") {
@@ -671,9 +671,13 @@ struct GroupRow: View {
 
     var body: some View {
         if pinnedSection {
-            header.onTapGesture {
-                if canToggle { model.pinnedExpanded.toggle() }
-            }.help(disclosureHelp)
+            header
+                .padding(.bottom, 2)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if canToggle { model.pinnedExpanded.toggle() }
+                }
+                .help(disclosureHelp)
         } else {
             folderRow
         }
@@ -688,7 +692,7 @@ struct GroupRow: View {
                 .foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
                 .frame(width: 12)
-                .opacity(canToggle || pinnedSection ? 1 : 0)
+                .opacity(canToggle ? 1 : 0)
             Image(systemName: folderIcon)
                 .foregroundStyle(pinnedSection ? Color.accentColor : (folder == nil ? Color.secondary : Color.accentColor.opacity(0.85)))
                 .frame(width: 18)

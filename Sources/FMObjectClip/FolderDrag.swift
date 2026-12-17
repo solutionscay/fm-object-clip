@@ -134,7 +134,7 @@ struct ListRowDropDelegate: DropDelegate {
     let middle: CGFloat
 
     private func resolved(_ info: DropInfo) -> ListDropTarget? {
-        if !model.showArchived, info.hasItemsConforming(to: [.fmFolder]),
+        if info.hasItemsConforming(to: [.fmFolder]),
            case .header(let target) = row, let dragged = feedback.draggedFolder,
            model.pinnedFolders.contains(dragged) != (target.map(model.pinnedFolders.contains) ?? false) {
             return nil
@@ -176,7 +176,7 @@ struct ListRowDropDelegate: DropDelegate {
                 guard let data, let name = String(data: data, encoding: .utf8) else { return }
                 DispatchQueue.main.async {
                     guard let index = FolderOrder.dropIndex(folders: model.folders, dragged: name, target: folder, after: after,
-                                                           pinned: model.showArchived ? [] : Set(model.pinnedFolders))
+                                                           pinned: Set(model.pinnedFolders))
                     else { return }
                     withAnimation(.easeOut(duration: 0.15)) { model.moveFolder(name, to: index) }
                 }

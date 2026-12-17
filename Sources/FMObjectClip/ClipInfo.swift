@@ -44,11 +44,11 @@ struct ClipInfo: View {
                                 CopyNameButton(entry: entry)
                                 Button { model.togglePins([entry]) } label: {
                                     Image(systemName: entry.isPinned ? "pin.fill" : "pin")
-                                        .resizable().scaledToFit().frame(width: 14, height: 14)
                                         .foregroundStyle(entry.isPinned ? Color.accentColor : Color.secondary)
-                                        .frame(width: 18, height: 18)
+                                        .frame(width: 16, height: 16)
+                                        .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.borderless)
                                 .help(entry.isPinned ? "Unpin (Shift-Cmd-P)" : "Pin (Shift-Cmd-P)")
                                 .accessibilityLabel(entry.isPinned ? "Unpin" : "Pin")
                                 Spacer(minLength: 0)

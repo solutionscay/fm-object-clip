@@ -123,6 +123,7 @@ public final class HistoryStore {
     public private(set) var repairLog: [String] = []
 
     private var indexURL: URL { folder.appendingPathComponent("index.json") }
+    private var hasOrphanedPins = false
     private var pinnedFoldersURL: URL { folder.appendingPathComponent("pinned-folders.json") }
     private var foldersURL: URL { folder.appendingPathComponent("folders.json") }
     private var archivedFoldersURL: URL { folder.appendingPathComponent("archived-folders.json") }
@@ -181,9 +182,11 @@ public final class HistoryStore {
         } else {
             archivedFolders = []
         }
+        hasOrphanedPins = false
         if let data = try? Data(contentsOf: pinnedFoldersURL), !data.isEmpty,
            let names = try? JSONDecoder().decode([String].self, from: data) {
             pinnedFolders = Self.unique(names).filter { folders.contains($0) }
+            hasOrphanedPins = pinnedFolders.count != names.count
         } else {
             pinnedFolders = []
         }
@@ -442,9 +445,10 @@ public final class HistoryStore {
     /// Capture only placement metadata for surviving entries. Keep XML only for trim victims.
     public struct PlacementUndo {
         fileprivate var previous: [String: Placement] = [:]
+        fileprivate var previousPins: [String: Bool] = [:]
         fileprivate var trimmed: [(entry: HistoryEntry, data: Data, index: Int)] = []
         fileprivate var generation: String?
-        public var isEmpty: Bool { previous.isEmpty && trimmed.isEmpty }
+        public var isEmpty: Bool { previous.isEmpty && previousPins.isEmpty && trimmed.isEmpty }
     }
 
     fileprivate struct Placement: Equatable {
@@ -483,10 +487,10 @@ public final class HistoryStore {
     }
 
     /// Save the new index before unlinking any payload. Capture under the same lock as the edit.
-    private func savePlacement(_ undo: inout PlacementUndo, keep: Set<String>) throws {
+    private func savePlacement(_ undo: inout PlacementUndo, keep: Set<String>, trim: Bool = true) throws {
         undo.generation = generation
         do {
-            let indices = trimIndices(keep: keep)
+            let indices = trim ? trimIndices(keep: keep) : []
             for i in indices {
                 let entry = entries[i]
                 undo.trimmed.append((entry, try data(for: entry), i))
@@ -516,6 +520,12 @@ public final class HistoryStore {
                     let first = entries.firstIndex { $0.time <= item.entry.time } ?? entries.count
                     let end = entries.firstIndex { $0.time < item.entry.time } ?? entries.count
                     entries.insert(item.entry, at: min(max(first, item.index), end))
+                }
+                if !undo.previousPins.isEmpty {
+                    let pins = try applyPins(undo.previousPins, requireAll: false)
+                    // The changed clip may have disappeared while a different trim victim was restored.
+                    if pins.isEmpty && !written.isEmpty { try savePlacement(&inverse, keep: []) }
+                    return pins.isEmpty ? inverse : pins
                 }
                 for i in entries.indices {
                     let entry = entries[i]
@@ -681,7 +691,7 @@ public final class HistoryStore {
     /// Moves a folder to a new position in the folder list (0 is the first) and returns the new list. An index out of
     /// range goes to the nearest end. The entries do not change: they stay in their folders.
     @discardableResult
-    public func moveFolder(_ name: String, to index: Int, withinPinGroup: Bool = false) throws -> [String] {
+    public func moveFolder(_ name: String, to index: Int, withinPinGroup: Bool = true) throws -> [String] {
         try withLock {
             guard let current = existingFolder(name) else { throw FolderError.notFound(name) }
             let order: [String]
@@ -718,18 +728,33 @@ public final class HistoryStore {
     }
 
     @discardableResult
-    public func setPinned(ids: [String], _ pinned: Bool) throws -> [HistoryEntry] {
-        try withLock {
-            let wanted = Set(ids)
-            let indices = entries.indices.filter { wanted.contains(entries[$0].id) }
-            if let missing = wanted.subtracting(indices.map { entries[$0].id }).first {
-                throw MissingClip(id: missing)
-            }
-            let changed = indices.filter { entries[$0].isPinned != pinned }
-            for i in changed { entries[i].pinned = pinned ? true : nil }
-            if !changed.isEmpty { try saveIndex() }
-            return changed.map { entries[$0] }
+    public func setPinned(ids: [String], _ pinned: Bool) throws -> PlacementUndo {
+        let targets = Dictionary(uniqueKeysWithValues: Set(ids).map { ($0, pinned) })
+        guard !targets.isEmpty else { return PlacementUndo() }
+        return try withLock { try applyPins(targets, requireAll: true) }
+    }
+
+    /// Under the existing lock, validate before mutating. Undo skips clips deleted by another writer.
+    private func applyPins(_ targets: [String: Bool], requireAll: Bool) throws -> PlacementUndo {
+        var remaining = targets
+        var changes: [(Int, Bool)] = []
+        for i in entries.indices {
+            guard let pinned = remaining.removeValue(forKey: entries[i].id) else { continue }
+            if entries[i].isPinned != pinned { changes.append((i, pinned)) }
+            if remaining.isEmpty { break }
         }
+        if requireAll, let missing = remaining.keys.first { throw MissingClip(id: missing) }
+        var undo = PlacementUndo()
+        guard !changes.isEmpty else { return undo }
+        var lostExemption = false
+        for (i, pinned) in changes {
+            let entry = entries[i]
+            undo.previousPins[entry.id] = entry.isPinned
+            entries[i].pinned = pinned ? true : nil
+            if !pinned && entry.folder == nil && !entry.isArchivedEntry { lostExemption = true }
+        }
+        try savePlacement(&undo, keep: [], trim: lostExemption && entries.count > limit)
+        return undo
     }
 
     @discardableResult
@@ -995,6 +1020,8 @@ public final class HistoryStore {
     }
 
     func saveFolders() throws {
+        // Persist the filtered pins before publishing a folder that reuses an orphan's name.
+        if hasOrphanedPins { try savePinnedFolders() }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
         try encoder.encode(folders).write(to: foldersURL, options: .atomic)
