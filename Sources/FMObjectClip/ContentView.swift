@@ -255,39 +255,7 @@ struct ContentView: View {
                 if inside { model.hoveredEntry = entry.id } else if model.hoveredEntry == entry.id { model.hoveredEntry = nil }
             }
             // The Finder rule: if the row is in the selection, each item acts on all the selected entries.
-            .contextMenu {
-                let many = model.contextActsOnMany(entry.id)
-                Button("Copy \(entry.cls.objectName)") { model.contextCopy(entry.id) }.disabled(many)
-                Button("Copy Name") { model.contextCopyName(entry.id) }.disabled(many)
-                Divider()
-                Button(entry.isPinned ? "Unpin" : "Pin") {
-                    model.setPins(model.contextTargets(for: entry.id).map(\.id), pinned: !entry.isPinned)
-                }
-                Button("Edit Info…") { model.contextRename(entry.id) }.disabled(many)
-                Menu("FileMaker File") {
-                    let recent = model.menuFiles(for: entry)
-                    if !recent.isEmpty {
-                        ForEach(recent, id: \.self) { file in
-                            Button { model.contextFile(entry.id, name: file) } label: {
-                                if file == entry.fmFile { Label(file, systemImage: "checkmark") }
-                                else { Text(file) }
-                            }
-                        }
-                        Divider()
-                    }
-                    Button("Other…") { model.otherFile(entry.id) }
-                    Button { model.contextFile(entry.id, name: nil) } label: {
-                        if entry.fmFile == nil { Label("None", systemImage: "checkmark") }
-                        else { Text("None") }
-                    }
-                }
-                MoveToFolderMenu(entry: entry)
-                Button("Save As…") { model.contextSave(entry.id) }.disabled(many)
-                Divider()
-                Button(model.contextArchiveTitle(for: entry.id)) { model.contextArchive(entry.id) }
-                    .disabled(!model.contextCanArchive(entry.id))
-                Button(model.contextDeleteTitle(for: entry.id)) { model.contextDelete(entry.id) }
-            }
+            .contextMenu { EntryMenu(entry: entry) }
     }
 
     /// A right-click or a Control-click on an entry row, before the context menu opens (the Finder rule): if the row
@@ -617,7 +585,11 @@ struct EntryRow: View {
         }
         .padding(.horizontal, 8)
         .frame(height: Self.height)
-        .background(RowBackground(selected: selected, hover: hover, cornerRadius: 7))
+        .background {
+            // A reused row can see a selection change on insertion. Only animate its highlight.
+            RowBackground(selected: selected, hover: hover, cornerRadius: 7)
+                .animation(.easeOut(duration: 0.12), value: selected)
+        }
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .padding(.leading, indented ? Self.indent : 0)
         .padding(.vertical, 1)
@@ -632,7 +604,6 @@ struct EntryRow: View {
         .onHover { hover = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? model.uncategorizedName), Captured \(ContentView.displayTime(entry.time))\(entry.isPinned ? ", pinned" : "")")
-        .animation(.easeOut(duration: 0.12), value: selected)
         .animation(.easeOut(duration: 0.15), value: copied)
     }
 }
@@ -740,11 +711,8 @@ struct GroupRow: View {
         .padding(.bottom, 2)
         .contentShape(Rectangle())
         .onTapGesture {
-            model.selection = nil
-            if let folder { model.selectedFolder = folder } else { model.selectedFolder = nil; model.selectedNoFolder = true }
+            model.toggleGroup(folder)
             model.focusList()
-            guard canToggle else { return }
-            if let folder { model.toggleFolder(folder) } else { model.noFolderExpanded.toggle() }
         }
         .contextMenu {
             if let folder {
@@ -763,6 +731,47 @@ struct GroupRow: View {
             model: model, feedback: feedback, row: .header(folder), middle: (first ? 0 : 10) + 14))
         .onDisappear { feedback.exit(.header(folder)) }
         .help(disclosureHelp)
+    }
+}
+
+/// The context menu of an entry row. Its own view, so that SwiftUI makes the items when the menu opens, and not for
+/// each row at each update of the list: each item looks through the whole list for the entries it acts on.
+struct EntryMenu: View {
+    @EnvironmentObject var model: AppModel
+    let entry: HistoryEntry
+
+    var body: some View {
+        let many = model.contextActsOnMany(entry.id)
+        Button("Copy \(entry.cls.objectName)") { model.contextCopy(entry.id) }.disabled(many)
+        Button("Copy Name") { model.contextCopyName(entry.id) }.disabled(many)
+        Divider()
+        Button(entry.isPinned ? "Unpin" : "Pin") {
+            model.setPins(model.contextTargets(for: entry.id).map(\.id), pinned: !entry.isPinned)
+        }
+        Button("Edit Info…") { model.contextRename(entry.id) }.disabled(many)
+        Menu("FileMaker File") {
+            let recent = model.menuFiles(for: entry)
+            if !recent.isEmpty {
+                ForEach(recent, id: \.self) { file in
+                    Button { model.contextFile(entry.id, name: file) } label: {
+                        if file == entry.fmFile { Label(file, systemImage: "checkmark") }
+                        else { Text(file) }
+                    }
+                }
+                Divider()
+            }
+            Button("Other…") { model.otherFile(entry.id) }
+            Button { model.contextFile(entry.id, name: nil) } label: {
+                if entry.fmFile == nil { Label("None", systemImage: "checkmark") }
+                else { Text("None") }
+            }
+        }
+        MoveToFolderMenu(entry: entry)
+        Button("Save As…") { model.contextSave(entry.id) }.disabled(many)
+        Divider()
+        Button(model.contextArchiveTitle(for: entry.id)) { model.contextArchive(entry.id) }
+            .disabled(!model.contextCanArchive(entry.id))
+        Button(model.contextDeleteTitle(for: entry.id)) { model.contextDelete(entry.id) }
     }
 }
 

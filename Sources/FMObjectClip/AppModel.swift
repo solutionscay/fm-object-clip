@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var listSelection = ListSelection() {
         didSet {
             if !listSelection.isEmpty {
+                collapsedClip = nil
                 selectedFolder = nil
                 selectedNoFolder = false
             }
@@ -338,8 +339,27 @@ final class AppModel: ObservableObject {
         if pruned != listSelection { listSelection = pruned }
     }
 
-    func toggleFolder(_ name: String) {
-        if expandedFolders.contains(name) { expandedFolders.remove(name) } else { expandedFolders.insert(name) }
+    // A hidden clip must not be a target for Copy or Delete. Remember it only while its group is selected.
+    private var collapsedClip: HistoryEntry.ID?
+
+    func toggleGroup(_ folder: String?) {
+        let expanded = folder.map(expandedFolders.contains) ?? noFolderExpanded
+        let sameGroup = folder.map { selectedFolder == $0 } ?? selectedNoFolder
+        let restore = sameGroup ? collapsedClip : nil
+        collapsedClip = expanded && !isFiltering && selected?.folder == folder ? selection : nil
+        selection = nil
+        selectedFolder = folder
+        selectedNoFolder = folder == nil
+        guard !isFiltering else { return }
+
+        if expanded {
+            if let folder { expandedFolders.remove(folder) } else { noFolderExpanded = false }
+        } else {
+            if let folder { expandedFolders.insert(folder) } else { noFolderExpanded = true }
+            if let restore, filtered.contains(where: { $0.id == restore && $0.folder == folder }) {
+                selection = restore
+            }
+        }
     }
 
     /// The selected entry, only if the list shows it.
@@ -1078,14 +1098,7 @@ final class AppModel: ObservableObject {
     func collapseCurrentGroup() {
         guard !isFiltering else { return }
         if let entry = selected {
-            selection = nil
-            if let f = entry.folder, folders.contains(f) {
-                selectedFolder = f
-                expandedFolders.remove(f)
-            } else {
-                selectedNoFolder = true
-                noFolderExpanded = false
-            }
+            toggleGroup(entry.folder.flatMap { folders.contains($0) ? $0 : nil })
         } else if let f = selectedFolder {
             expandedFolders.remove(f)
         } else if selectedNoFolder {
@@ -1096,7 +1109,8 @@ final class AppModel: ObservableObject {
     /// Right Arrow: opens the selected group.
     func expandCurrentGroup() {
         guard !isFiltering else { return }
-        if let f = selectedFolder { expandedFolders.insert(f) } else if selectedNoFolder { noFolderExpanded = true }
+        if let f = selectedFolder, !expandedFolders.contains(f) { toggleGroup(f) }
+        else if selectedNoFolder && !noFolderExpanded { toggleGroup(nil) }
     }
 
     /// True when the File menu Delete and the Delete key can delete: at least one selected entry is in the list.
