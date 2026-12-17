@@ -17,11 +17,13 @@ extension UTType {
 
 /// Makes a folder row a drag source. The group "No Folder" (folder == nil) is not a drag source.
 struct FolderDragSource: ViewModifier {
+    @EnvironmentObject var feedback: ListDropFeedback
     let folder: String?
 
     func body(content: Content) -> some View {
         if let folder {
             content.onDrag {
+                feedback.draggedFolder = folder
                 let provider = NSItemProvider()
                 provider.registerDataRepresentation(forTypeIdentifier: FolderOrder.dragType, visibility: .ownProcess) { done in
                     done(Data(folder.utf8), nil)
@@ -67,6 +69,7 @@ struct ListDropTarget: Equatable {
 /// cannot replace the new target, and a late update after a drop cannot revive it.
 final class ListDropFeedback: ObservableObject {
     @Published private(set) var target: ListDropTarget?
+    var draggedFolder: String?
     private var releaseTimer: Timer?
 
     func enter(_ next: ListDropTarget) {
@@ -131,7 +134,12 @@ struct ListRowDropDelegate: DropDelegate {
     let middle: CGFloat
 
     private func resolved(_ info: DropInfo) -> ListDropTarget? {
-        ListDropTarget.resolve(row: row, folderDrag: info.hasItemsConforming(to: [.fmFolder]),
+        if info.hasItemsConforming(to: [.fmFolder]),
+           case .header(let target) = row, let dragged = feedback.draggedFolder,
+           model.pinnedFolders.contains(dragged) != (target.map(model.pinnedFolders.contains) ?? false) {
+            return nil
+        }
+        return ListDropTarget.resolve(row: row, folderDrag: info.hasItemsConforming(to: [.fmFolder]),
                                y: info.location.y, middle: middle, previous: feedback.target)
     }
 
@@ -167,7 +175,8 @@ struct ListRowDropDelegate: DropDelegate {
             provider.loadDataRepresentation(forTypeIdentifier: FolderOrder.dragType) { data, _ in
                 guard let data, let name = String(data: data, encoding: .utf8) else { return }
                 DispatchQueue.main.async {
-                    guard let index = FolderOrder.dropIndex(folders: model.folders, dragged: name, target: folder, after: after)
+                    guard let index = FolderOrder.dropIndex(folders: model.folders, dragged: name, target: folder, after: after,
+                                                           pinned: Set(model.pinnedFolders))
                     else { return }
                     withAnimation(.easeOut(duration: 0.15)) { model.moveFolder(name, to: index) }
                 }

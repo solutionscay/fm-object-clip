@@ -9,7 +9,7 @@ extension AppModel {
 
     /// The number of uncategorized entries now.
     /// The number of uncategorized entries now. Archived entries do not count (the limit never deletes them).
-    var uncategorizedCount: Int { entries.filter { $0.folder == nil && !$0.isArchivedEntry }.count }
+    var uncategorizedCount: Int { entries.filter { $0.folder == nil && !$0.isArchivedEntry && !$0.isPinned }.count }
 
     /// The AppKit appearance of a settings value: nil (follow the system), Aqua or Dark Aqua.
     static func nsAppearance(for value: String) -> NSAppearance? {

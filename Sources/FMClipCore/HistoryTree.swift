@@ -14,6 +14,8 @@ public struct TreeRow: Identifiable, Equatable, Sendable {
         case folder(name: String, count: Int, expanded: Bool)
         /// The group "No Folder" for the entries that are in no folder. It comes after the folders.
         case noFolder(count: Int, expanded: Bool)
+        case pinned(count: Int, expanded: Bool)
+        case shortcut(HistoryEntry)
         /// An entry. `indented` is true for an entry under a group row (a folder or "No Folder").
         case entry(NumberedEntry, indented: Bool)
     }
@@ -23,12 +25,15 @@ public struct TreeRow: Identifiable, Equatable, Sendable {
     public var id: String {
         switch kind {
         case .folder(let name, _, _): return "folder:" + name
+        case .pinned: return "section:pinned"
+        case .shortcut(let e): return "pin:" + e.id
         case .noFolder: return "no-folder"
         case .entry(let e, _): return e.entry.id
         }
     }
 
     public var entry: HistoryEntry? {
+        if case .shortcut(let e) = kind { return e }
         if case .entry(let e, _) = kind { return e.entry }
         return nil
     }
@@ -74,16 +79,28 @@ public enum HistoryTree {
     ///   - showArchived: false for the main list: no archived folder and no archived entry. True for the archive
     ///     view: the archived folders with all their entries, then the other folders that have archived entries (with
     ///     only those entries), then the archived entries in no folder. Each entry shows in one of the two views.
+    ///   - pinnedFolders: folders to show first in the active view, preserving their relative order.
+    ///   - pinnedExpanded: whether shortcuts are visible when there is no filter.
     ///   - matches: true for an entry that matches the type filter and the search.
     public static func rows(entries: [HistoryEntry], folders: [String], expanded: Set<String>,
                             noFolderExpanded: Bool = true, active: Bool,
                             archivedFolders: Set<String> = [], showArchived: Bool = false,
+                            pinnedFolders: Set<String> = [], pinnedExpanded: Bool = true,
                             matches: (HistoryEntry) -> Bool) -> [TreeRow] {
         let inView = entries.filter { isArchived($0, archivedFolders: archivedFolders) == showArchived }
         var rows: [TreeRow] = []
+        if !showArchived {
+            let pins = inView.filter { $0.isPinned && (!active || matches($0)) }
+                .sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
+            if !pins.isEmpty {
+                let open = active || pinnedExpanded
+                rows.append(TreeRow(kind: .pinned(count: pins.count, expanded: open)))
+                if open { rows += pins.map { TreeRow(kind: .shortcut($0)) } }
+            }
+        }
         // In the archive view, the archived folders come first, then the other folders with archived entries.
         let order = showArchived ? folders.filter { archivedFolders.contains($0) } + folders.filter { !archivedFolders.contains($0) }
-                                 : folders.filter { !archivedFolders.contains($0) }
+                                 : FolderOrder.pinnedFirst(folders.filter { !archivedFolders.contains($0) }, pinned: pinnedFolders)
         for folder in order {
             let inFolder = numbered(inView.filter { $0.folder == folder }, sortByName: true)
             let shown = active ? inFolder.filter { matches($0.entry) } : inFolder

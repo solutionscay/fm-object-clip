@@ -8,6 +8,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var entries: [HistoryEntry] = []
     @Published private(set) var folders: [String] = []
     /// The archived folders (a subset of `folders`).
+    @Published private(set) var pinnedFolders: [String] = []
+    @Published var pinnedExpanded: Bool {
+        didSet {
+            defaults.set(!pinnedExpanded, forKey: "pinnedCollapsed")
+            dropHiddenSelection()
+        }
+    }
     @Published private(set) var archivedFolders: [String] = []
     /// False: the list shows the active folders and entries. True (View > Show Archived): the list shows only the
     /// archived folders and entries. Each entry shows in one of the two views.
@@ -244,6 +251,7 @@ final class AppModel: ObservableObject {
 
     init(store: HistoryStore? = nil, watch: Bool = true, defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        pinnedExpanded = !defaults.bool(forKey: "pinnedCollapsed")
         asksBeforeDelete = defaults.object(forKey: Self.asksBeforeDeleteKey) as? Bool ?? true
         recentFolders = defaults.stringArray(forKey: Self.recentFoldersKey) ?? []
         expandedFolders = Set(UserDefaults.standard.stringArray(forKey: Self.expandedKey) ?? [])
@@ -255,6 +263,7 @@ final class AppModel: ObservableObject {
             entries = store.entries
             folders = store.folders
             archivedFolders = store.archivedFolders
+            pinnedFolders = store.pinnedFolders
             settings = store.settings
             loadedGeneration = store.generation
         } catch {
@@ -292,7 +301,7 @@ final class AppModel: ObservableObject {
         }
         let newSettings = store.settings
         if newSettings != settings { settings = newSettings }
-        guard store.entries != entries || store.folders != folders || store.archivedFolders != archivedFolders else { return true }
+        guard store.entries != entries || store.folders != folders || store.archivedFolders != archivedFolders || store.pinnedFolders != pinnedFolders else { return true }
         refresh()
         expandNewFolders(since: before)
         return true
@@ -313,12 +322,13 @@ final class AppModel: ObservableObject {
     var rows: [TreeRow] {
         HistoryTree.rows(entries: entries, folders: folders, expanded: expandedFolders, noFolderExpanded: noFolderExpanded,
                          active: isFiltering, archivedFolders: Set(archivedFolders), showArchived: showArchived,
-                         matches: matches)
+                         pinnedFolders: Set(pinnedFolders), pinnedExpanded: pinnedExpanded, matches: matches)
     }
 
     /// The entries that the list shows now, in the order of the list.
     var filtered: [HistoryEntry] {
-        rows.compactMap(\.entry)
+        var seen = Set<String>()
+        return rows.compactMap(\.entry).filter { seen.insert($0.id).inserted }
     }
 
     /// Removes the selected entries that the list does not show, for example after a search or a collapse.
@@ -513,6 +523,7 @@ final class AppModel: ObservableObject {
         entries = store.entries
         folders = store.folders
         archivedFolders = store.archivedFolders
+        pinnedFolders = store.pinnedFolders
         if let f = selectedFolder, !visibleFolderRows.contains(f) { selectedFolder = nil }
         // Forget the open state of folders that do not exist now (deleted or renamed, also by another process).
         let known = expandedFolders.intersection(folders)
@@ -668,6 +679,7 @@ final class AppModel: ObservableObject {
     /// archived). Edit > Undo (Cmd+Z) puts the folder back at its place, with its entries and its archive mark.
     func deleteFolder(_ name: String) {
         guard let store, let current = store.existingFolder(name), let index = store.folders.firstIndex(of: current) else { return }
+        let wasPinned = store.pinnedFolders.contains(current)
         let wasArchived = store.isFolderArchived(current)
         // The bytes too: the limit can delete the oldest entries that go to no folder, and Undo puts them back.
         let items: [(HistoryEntry, Data)] = store.entries.filter { $0.folder == current }.compactMap { e in
@@ -685,21 +697,22 @@ final class AppModel: ObservableObject {
         }
         noteChange()
         undoManager?.registerUndo(withTarget: self) { model in
-            model.restoreFolder(current, at: index, archived: wasArchived, items: items, expanded: wasExpanded)
+            model.restoreFolder(current, at: index, archived: wasArchived, pinned: wasPinned, items: items, expanded: wasExpanded)
         }
         undoManager?.setActionName("Delete Folder “\(current)”")
     }
 
     /// The Undo of `deleteFolder(_:)`: the folder comes back at its old place, with its entries and its archive mark.
     /// Redo deletes it again.
-    func restoreFolder(_ name: String, at index: Int, archived: Bool, items: [(HistoryEntry, Data)], expanded: Bool) {
+    func restoreFolder(_ name: String, at index: Int, archived: Bool, pinned: Bool = false, items: [(HistoryEntry, Data)], expanded: Bool) {
         guard let store else { return }
         animated {
             do {
                 try store.makeFolder(name)
                 try store.insert(items.filter { store.entry(id: $0.0.id) == nil })  // the entries that the limit deleted
                 try store.restoreArchiveState(items.map { HistoryStore.ArchiveState(id: $0.0.id, folder: name, archived: $0.0.archived) })
-                try store.moveFolder(name, to: index)
+                try store.moveFolder(name, to: index, withinPinGroup: false)
+                if pinned { try store.setFolderPinned(name, true) }
                 if archived { try store.setFolderArchived(name, true) }
             } catch { errorMessage = "Cannot put the folder back: \(error.localizedDescription)" }
             refresh()
@@ -739,13 +752,14 @@ final class AppModel: ObservableObject {
     }
 
     func canMoveFolder(_ name: String, by offset: Int) -> Bool {
-        guard let i = orderedFolders.firstIndex(of: name) else { return false }
-        return orderedFolders.indices.contains(i + offset)
+        let order = folderPeers(name)
+        guard let i = order.firstIndex(of: name) else { return false }
+        return order.indices.contains(i + offset)
     }
 
     /// Moves a folder one place up or down among the folders of this view, with Undo.
     func moveFolder(_ name: String, by offset: Int) {
-        let order = orderedFolders
+        let order = folderPeers(name)
         guard let i = order.firstIndex(of: name), order.indices.contains(i + offset),
               let to = folders.firstIndex(of: order[i + offset]) else { return }
         moveFolder(name, to: to)
@@ -796,7 +810,7 @@ final class AppModel: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    private func registerPlacementUndo(_ undo: HistoryStore.PlacementUndo, ids: Set<String>, name: String) {
+    func registerPlacementUndo(_ undo: HistoryStore.PlacementUndo, ids: Set<String>, name: String) {
         guard !undo.isEmpty, let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { model in
             guard let store = model.store else { return }
@@ -804,7 +818,7 @@ final class AppModel: ObservableObject {
                 let inverse = try store.restorePlacement(undo, keeping: ids)
                 model.animated {
                     model.refresh()
-                    model.revealEntries(ids)
+                    if !ids.isEmpty { model.revealEntries(ids) }
                 }
                 model.registerPlacementUndo(inverse, ids: ids, name: name)
             } catch { model.errorMessage = error.localizedDescription }

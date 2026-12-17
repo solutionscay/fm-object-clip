@@ -47,10 +47,31 @@ Later updates install from inside the app. Select **fm-object-clip > Check for U
 1. Keep the app open. In FileMaker Pro, copy scripts, script steps, tables, fields or layout objects (Cmd+C).
 2. The copy shows in the app. Double-click it to put it on the clipboard again.
 3. In FileMaker Pro, press Cmd+V.
-4. Drag entries onto a folder or Uncategorized to move them. Drop above or below another entry to set their order. A drag includes all selected entries when it starts on a selected row. The app keeps 500 entries in no folder, and deletes the oldest when there are more.
+4. Drag entries onto a folder or Uncategorized to move them. Drop above or below another entry to set their order. A drag includes all selected entries when it starts on a selected row. The default limit is 500 active, unpinned entries in no folder. The app deletes the oldest of those entries when there are more.
 
 For whole scripts (`XMSC`), copy and paste in the Script Workspace script list. For script steps (`XMSS`), use the step editor.
 The sidebar badges are **Script** and **Steps**. Choose **View > Scripts** (Cmd+2) to show both.
+
+## Pins
+
+Choose **Pin** on a clip or **Pin Folder** on a folder. You can also use **File** > **Pin** (Shift-Cmd-P) or the pin button next to Copy Name. Use the same command again to unpin. Undo works for either change.
+
+A pinned clip keeps its folder and number. The **Pinned** section shows it again in name order. Both rows select the same clip. **Delete** removes the clip from history. **Unpin** removes the shortcut and reapplies the Uncategorized limit. Undo restores any clips trimmed by that change. Search and type filters also apply to Pinned. The archive keeps the marks and hides the section.
+
+Pinned folders appear first. Drag folders within each group. Unpinning a folder returns it to its place in the saved order. Pinned clips in Uncategorized are exempt from the limit.
+
+```sh
+fmclip pin ID1 ID2
+fmclip unpin ID1
+fmclip pin --folder Inventory 2
+fmclip unpin --no-folder 1
+fmclip folder pin Inventory
+fmclip folder unpin Inventory
+```
+
+All clip selectors must exist for the command to change anything. Use `--archived` for archive numbers. The `--json` output includes a boolean `pinned` for clips and folders. `fmclip folders` shows pinned folders first. `fmclip list` keeps its order and numbers.
+
+FMObjectClip 1.2.9 and older drop clip pins the first time they save the history. Folder pins are kept. Update every Mac that shares a history.
 
 ## Documentation
 

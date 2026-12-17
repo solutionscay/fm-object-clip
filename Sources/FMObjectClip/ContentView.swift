@@ -116,7 +116,7 @@ struct ContentView: View {
         .overlayPreferenceValue(HoverAnchor.self) { anchor in
             GeometryReader { geo in
                 if let anchor, let cardID, cardID == hoverID,
-                   let entry = model.entries.first(where: { $0.id == cardID }) {
+                   let id = model.hoveredEntry, let entry = model.store?.entry(id: id) {
                     let top = geo[anchor].minY - 8
                     ClipInfo(entry: entry, stacked: true)
                         .alignmentGuide(.top) { size in -max(0, min(top, geo.size.height - size.height)) }
@@ -180,6 +180,13 @@ struct ContentView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
                         switch row.kind {
+                        case .pinned(let count, let expanded):
+                            GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
+                                     first: true, pinnedSection: true)
+                                .transition(rowTransition)
+                        case .shortcut(let entry):
+                            entryRow(entry, number: nil, indented: true, rowID: row.id)
+                                .transition(rowTransition)
                         case .folder(let name, let count, let expanded):
                             GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
                                      first: row.id == rows.first?.id)
@@ -189,7 +196,7 @@ struct ContentView: View {
                                      first: row.id == rows.first?.id)
                                 .transition(rowTransition)
                         case .entry(let clip, let indented):
-                            entryRow(clip.entry, number: clip.number, indented: indented)
+                            entryRow(clip.entry, number: clip.number, indented: indented, rowID: row.id)
                                 .transition(rowTransition)
                         }
                     }
@@ -203,7 +210,7 @@ struct ContentView: View {
             }
             .onChange(of: rows) { _ in dropFeedback.clear() }
             .onChange(of: model.listSelection.focus) { id in
-                if let id { proxy.scrollTo(id) }
+                if let id, let first = rows.first(where: { $0.entry?.id == id }) { proxy.scrollTo(first.id) }
             }
             .overlay {
                 if rows.isEmpty {
@@ -226,11 +233,11 @@ struct ContentView: View {
         reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity)
     }
 
-    private func entryRow(_ entry: HistoryEntry, number: Int, indented: Bool) -> some View {
+    private func entryRow(_ entry: HistoryEntry, number: Int?, indented: Bool, rowID: String) -> some View {
         EntryRow(entry: entry, number: number, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
-            .id(entry.id)
-            .anchorPreference(key: HoverAnchor.self, value: .bounds) { cardID == entry.id ? $0 : nil }
-            .onDisappear { if hoverID == entry.id { hoverID = nil } }
+            .id(rowID)
+            .anchorPreference(key: HoverAnchor.self, value: .bounds) { cardID == rowID ? $0 : nil }
+            .onDisappear { if hoverID == rowID { hoverID = nil } }
             // A drag of a selected row takes all the selected entries (one id on each line).
             .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
             .onTapGesture(count: 2) {
@@ -242,8 +249,8 @@ struct ContentView: View {
                 model.focusList()  // leave the search field or the XML view: Cmd+A and Delete now act on the list
             })
             .onHover { inside in
-                if inside && NSEvent.pressedMouseButtons == 0 { hoverID = entry.id }
-                else if hoverID == entry.id { hoverID = nil }
+                if inside && NSEvent.pressedMouseButtons == 0 { hoverID = rowID }
+                else if hoverID == rowID { hoverID = nil }
                 // The key monitor reads this row on a right-click, before the context menu opens.
                 if inside { model.hoveredEntry = entry.id } else if model.hoveredEntry == entry.id { model.hoveredEntry = nil }
             }
@@ -517,7 +524,7 @@ struct EntryRow: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var feedback: ListDropFeedback
     let entry: HistoryEntry
-    let number: Int
+    let number: Int?
     let selected: Bool
     var indented = true
     /// True for about one second after a copy of this entry: the row shows "Copied" in place of the time.
@@ -529,29 +536,51 @@ struct EntryRow: View {
     static let indent: CGFloat = 30
 
     var body: some View {
+        if number == nil {
+            label
+        } else {
+            label
+                .onDrop(of: [.plainText, .text], delegate: ListRowDropDelegate(
+                    model: model, feedback: feedback, row: .clip(entry.id), middle: (Self.height + 2) / 2))
+                .overlay {
+                    InsertionLine(edge: feedback.target?.row == .clip(entry.id) ? feedback.target?.edge : nil)
+                        .padding(.leading, (indented ? Self.indent : 0) + 8)
+                        .padding(.trailing, 8)
+                        .allowsHitTesting(false)
+                }
+                .onDisappear { feedback.exit(.clip(entry.id)) }
+        }
+    }
+
+    private var label: some View {
         HStack(spacing: 8) {
             TypeIcon(cls: entry.cls)
-            Text(verbatim: String(number))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Clip \(number)")
+            if let number {
+                Text(verbatim: String(number))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Clip \(number)")
+            }
             Text(entry.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if copied {
-                Label("Copied", systemImage: "checkmark.circle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.green)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .transition(.opacity)
-            } else {
-                Text(ContentView.shortTime(entry.time))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
+            HStack(spacing: 6) {
+                if number != nil && entry.isPinned { PinMark() }
+                if copied {
+                    Label("Copied", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.green)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity)
+                } else {
+                    Text(ContentView.shortTime(entry.time))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -572,18 +601,9 @@ struct EntryRow: View {
                     .padding(.leading, Self.guideX)
             }
         }
-        .onDrop(of: [.plainText, .text], delegate: ListRowDropDelegate(
-            model: model, feedback: feedback, row: .clip(entry.id), middle: (Self.height + 2) / 2))
-        .overlay {
-            InsertionLine(edge: feedback.target?.row == .clip(entry.id) ? feedback.target?.edge : nil)
-                .padding(.leading, (indented ? Self.indent : 0) + 8)
-                .padding(.trailing, 8)
-                .allowsHitTesting(false)
-        }
         .onHover { hover = $0 }
-        .onDisappear { feedback.exit(.clip(entry.id)) }
         .accessibilityElement(children: .combine)
-        .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? model.uncategorizedName), Captured \(ContentView.displayTime(entry.time))")
+        .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? model.uncategorizedName), Captured \(ContentView.displayTime(entry.time))\(entry.isPinned ? ", pinned" : "")")
         .animation(.easeOut(duration: 0.15), value: copied)
     }
 }
@@ -607,18 +627,36 @@ struct GroupRow: View {
     }
     /// The first row of the list has less space above it.
     let first: Bool
+    var pinnedSection = false
     @State private var hover = false
     @EnvironmentObject var feedback: ListDropFeedback
 
     private var archived: Bool { folder.map(model.isFolderArchived) ?? false }
 
     private var folderIcon: String {
+        if pinnedSection { return "pin.fill" }
         guard folder != nil else { return model.showArchived ? "archivebox" : "tray" }
         if archived { return expanded ? "archivebox.fill" : "archivebox" }
         return expanded ? "folder.fill" : "folder"
     }
 
     var body: some View {
+        if pinnedSection {
+            header
+                .padding(.bottom, 2)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if canToggle { model.pinnedExpanded.toggle() }
+                }
+                .help(disclosureHelp)
+        } else {
+            folderRow
+        }
+    }
+
+    private var isPinned: Bool { folder.map(model.pinnedFolders.contains) ?? false }
+
+    private var header: some View {
         HStack(spacing: 6) {
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.bold))
@@ -627,13 +665,14 @@ struct GroupRow: View {
                 .frame(width: 12)
                 .opacity(canToggle ? 1 : 0)
             Image(systemName: folderIcon)
-                .foregroundStyle(folder == nil ? Color.secondary : Color.accentColor.opacity(0.85))
+                .foregroundStyle(pinnedSection ? Color.accentColor : (folder == nil ? Color.secondary : Color.accentColor.opacity(0.85)))
                 .frame(width: 18)
-            Text(folder ?? model.uncategorizedName)
+            Text(pinnedSection ? "Pinned" : folder ?? model.uncategorizedName)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(folder == nil ? .secondary : .primary)
+                .foregroundStyle(folder == nil && !pinnedSection ? .secondary : .primary)
                 .lineLimit(1)
             Spacer()
+            if isPinned { PinMark() }
             Text("\(count)")
                 .contentTransition(.numericText())
                 .font(.caption.weight(.medium))
@@ -645,9 +684,15 @@ struct GroupRow: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 28)
-        .background(RowBackground(selected: folder != nil ? model.selectedFolder == folder : model.selectedNoFolder,
+        .background(RowBackground(selected: !pinnedSection && (folder != nil ? model.selectedFolder == folder : model.selectedNoFolder),
                                   hover: hover, cornerRadius: 7))
-        .overlay {
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .accessibilityValue(isPinned ? "pinned" : "")
+    }
+
+    private var folderRow: some View {
+        header.overlay {
             if let target = feedback.target, target.row == .header(folder) {
                 if let edge = target.edge {
                     InsertionLine(edge: edge)
@@ -665,13 +710,13 @@ struct GroupRow: View {
         .padding(.top, first ? 0 : 10)
         .padding(.bottom, 2)
         .contentShape(Rectangle())
-        .onHover { hover = $0 }
         .onTapGesture {
             model.toggleGroup(folder)
             model.focusList()
         }
         .contextMenu {
             if let folder {
+                Button(model.folderPinTitle(folder)) { model.toggleFolderPin(folder) }
                 Button("Rename Folder…") { model.startRenameFolder(folder) }
                 Button(archived ? "Unarchive Folder" : "Archive Folder") { model.setFolderArchived(folder, !archived) }
                 Button(model.deleteFolderTitle) { model.requestDeleteFolder(folder) }
@@ -700,6 +745,9 @@ struct EntryMenu: View {
         Button("Copy \(entry.cls.objectName)") { model.contextCopy(entry.id) }.disabled(many)
         Button("Copy Name") { model.contextCopyName(entry.id) }.disabled(many)
         Divider()
+        Button(entry.isPinned ? "Unpin" : "Pin") {
+            model.setPins(model.contextTargets(for: entry.id).map(\.id), pinned: !entry.isPinned)
+        }
         Button("Edit Info…") { model.contextRename(entry.id) }.disabled(many)
         Menu("FileMaker File") {
             let recent = model.menuFiles(for: entry)
@@ -927,5 +975,14 @@ struct HistoryOverrideNote: View {
         if path == home { return "~" }
         if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
         return path
+    }
+}
+
+private struct PinMark: View {
+    var body: some View {
+        Image(systemName: "pin.fill")
+            .font(.system(size: 9))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
     }
 }
