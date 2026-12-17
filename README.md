@@ -6,7 +6,7 @@ When you copy scripts, script steps, tables, fields or layout objects in FileMak
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-main-window-dark.png">
-  <img src="docs/screenshots/01-main-window-light.png" width="860" alt="The fm-object-clip window. On the left, the open folders Invoicing, Customers and Inventory list the captured objects, each with a colored type badge (Scripts, Layout, Fields, Tables) and a date. On the right, the selected script, Inventory - Adjust Stock, shows its steps.">
+  <img src="docs/screenshots/01-main-window-light.png" width="860" alt="The fm-object-clip window. On the left, the Pinned section shows two pinned clips. Below it, the pinned folder Inventory and the open folders Invoicing and Customers list the captured objects, each with a colored type icon and a date. On the right, the selected script, Inventory - Adjust Stock, shows its steps. The bar above the steps shows the type, FileMaker file, folder and captured time. A card next to the row under the pointer shows the same details for that clip.">
 </picture>
 
 fm-object-clip keeps only FileMaker objects. It never keeps plain text, and no setting changes this.
