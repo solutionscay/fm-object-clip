@@ -268,7 +268,7 @@ final class AppModel: ObservableObject {
         }
         watcher.start()
         self.watcher = watcher
-        // Another process (fm-object-clip-cli, or a second app) can change the history. Then reload it.
+        // Another process (fmclip, or a second app) can change the history. Then reload it.
         folderWatcher = HistoryFolderWatcher(folder: self.store?.folder ?? Self.appHistoryFolder) { [weak self] in self?.reloadFromDisk() }
     }
 
@@ -303,7 +303,7 @@ final class AppModel: ObservableObject {
     }
 
     /// True if the entry matches the class filter and the search text. The search looks in the shown title only
-    /// (`HistoryEntry.matchesName`), the same as `fm-object-clip-cli find-name`.
+    /// (`HistoryEntry.matchesName`), the same as `fmclip find-name`.
     func matches(_ e: HistoryEntry) -> Bool {
         (filter == nil || e.cls == filter || (filter == .XMSC && e.cls == .XMSS)) && e.matchesName(search)
     }

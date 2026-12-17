@@ -424,8 +424,8 @@ final class ArchiveTests: XCTestCase {
     }
 
     func testCLIUnarchiveSaysMovedToUncategorized() throws {
-        let cli = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("fm-object-clip-cli")
-        guard FileManager.default.isExecutableFile(atPath: cli.path) else { throw XCTSkip("fm-object-clip-cli is not built") }
+        let cli = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("fmclip")
+        guard FileManager.default.isExecutableFile(atPath: cli.path) else { throw XCTSkip("fmclip is not built") }
         let store = try HistoryStore(folder: folder)
         let a = try store.add(xml(1), cls: .XMSS, folder: "DR1")
         let b = try store.add(xml(2), cls: .XMSS, folder: "DR1")

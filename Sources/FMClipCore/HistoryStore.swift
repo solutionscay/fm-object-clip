@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 
 /// One entry of the history. `index.json` keeps these fields. `name` is optional: it is in the index only
-/// when the user (Rename, or `fm-object-clip-cli add --name`) or the clipboard (class `FOPN`) gave the entry a name.
+/// when the user (Rename, or `fmclip add --name`) or the clipboard (class `FOPN`) gave the entry a name.
 public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let cls: FMClass
@@ -36,7 +36,7 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     /// The title to show: the name if the entry has one, else the automatic title.
     public var displayTitle: String { name ?? title }
 
-    /// The name search of the app's toolbar and of `fm-object-clip-cli find-name`: true if the shown title
+    /// The name search of the app's toolbar and of `fmclip find-name`: true if the shown title
     /// (`displayTitle`) contains the text, in any case. Spaces at the start and at the end of the text do not count.
     /// An empty text matches every entry.
     public func matchesName(_ search: String) -> Bool {
@@ -76,7 +76,7 @@ public struct RestoreRecord: Codable, Equatable, Sendable {
 /// `folders.json` (the folder names, also the empty folders) and one `archived-folders.json` (the archived folders).
 /// The files are plain, so scripts and agents can read them without the app.
 ///
-/// More than one process can use the same history at the same time (the app and fm-object-clip-cli).
+/// More than one process can use the same history at the same time (the app and fmclip).
 /// Each change takes an exclusive lock on the file `.lock` in the history folder, reads the latest
 /// `index.json` and `folders.json`, makes the change, and writes the files atomically. Thus no change is lost.
 public final class HistoryStore {

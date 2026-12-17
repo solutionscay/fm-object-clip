@@ -1,7 +1,7 @@
 import XCTest
 @testable import FMClipCore
 
-/// Two store instances on the same folder, like the app (open all the time) and fm-object-clip-cli.
+/// Two store instances on the same folder, like the app (open all the time) and fmclip.
 final class SharedStoreTests: XCTestCase {
     var folder: URL!
 

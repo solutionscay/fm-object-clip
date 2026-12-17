@@ -8,7 +8,7 @@ Upstream commit 59397ce1301bc310678336a17e9366ed6b690ec6.
 
 ThirdParty/agentic-fm contains unmodified copies of LICENSE, agent/catalogs/step-catalog-en.json
 and agent/snippet_examples/steps. StepData.generated.swift transforms the catalog and XML
-templates into Swift string literals. The app and command-line tool include this data.
+templates into Swift string literals. The app and the `fmclip` command-line tool include this data.
 
                                  Apache License
                            Version 2.0, January 2004

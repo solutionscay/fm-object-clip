@@ -25,7 +25,7 @@ The tests use a private pasteboard and a temporary folder. They do not change yo
 scripts/make-app.sh
 ```
 
-The script builds the release binaries. It puts the app in `build/FMObjectClip.app` (bundle ID `com.solutionscay.fm-object-clip`), with an `Info.plist` and the icon. It puts the command-line tool in `build/bin/fm-object-clip-cli` and in `build/FMObjectClip.app/Contents/MacOS/fm-object-clip-cli`. Git ignores `build/`.
+The script builds the release binaries. It puts the app in `build/FMObjectClip.app` (bundle ID `com.solutionscay.fm-object-clip`), with an `Info.plist` and the icon. It puts the command-line tool in `build/bin/fmclip` and in `build/FMObjectClip.app/Contents/MacOS/fmclip`. Git ignores `build/`.
 
 The script also writes the SDK version into the binary, because SwiftPM writes the deployment target (13.0) there. Without the SDK version, macOS 26 shows the app without Liquid Glass.
 
@@ -84,7 +84,7 @@ One Swift package (`Package.swift`) with 3 targets and the test target `FMClipCo
 | Target | Type | What it does |
 |---|---|---|
 | `FMClipCore` | Library | Reads and writes the pasteboard classes. Keeps the history. |
-| `fm-object-clip-cli` | Command-line tool | Reads and manages the history, for scripts and agents. |
+| `fmclip` | Command-line tool | Reads and manages the history, for scripts and agents. |
 | `FMObjectClip` | App (SwiftUI) | The main window and the menus |
 
 The command-line tool has its own reference: [Command-Line Tool](https://github.com/solutionscay/fm-object-clip/wiki/Command-Line-Tool).
@@ -98,10 +98,10 @@ To test or to make screenshots without your real history, start the app with `-H
 Every clip shows its current one-based place in its folder or in Uncategorized. The app numbers the full active folder before applying search or type filters. A clip shown as 2 keeps that number when a search hides clip 1. The archive view numbers its folders independently. Capture, deletion, archive, moves and drag operations can change which clip occupies a number. Use the entry ID when a reference must survive edits.
 
 ```sh
-fm-object-clip-cli list --folder Invoicing
-fm-object-clip-cli show --folder Invoicing 2
-fm-object-clip-cli restore --folder Invoicing 2
-fm-object-clip-cli xml --no-folder 3
+fmclip list --folder Invoicing
+fmclip show --folder Invoicing 2
+fmclip restore --folder Invoicing 2
+fmclip xml --no-folder 3
 ```
 
 The toolbar and View menu share one **Scripts** filter (Cmd+2) for whole scripts and script steps. The CLI filters them separately with `--class XMSC` and `--class XMSS`.
@@ -130,22 +130,22 @@ Change this file, and the README, in the pull request itself.
 
 ## Write a snippet with the CLI
 
-1. Run `fm-object-clip-cli skeleton XMSS > steps.xml`.
-2. Find the step name with `fm-object-clip-cli steps --category control`.
-3. Run `fm-object-clip-cli example-step "Set Variable"`. The CLI writes XML to stdout and the source to stderr.
+1. Run `fmclip skeleton XMSS > steps.xml`.
+2. Find the step name with `fmclip steps --category control`.
+3. Run `fmclip example-step "Set Variable"`. The CLI writes XML to stdout and the source to stderr.
    It checks the newest matches first, including archived clips. It ignores missing block partners for single-step examples.
    If no match passes the other checks, the CLI uses the template.
    Use `--template` to skip history and get the template with guidance.
 4. Replace the sample step in `steps.xml` with your steps. Include both ends of each block.
-5. Run `fm-object-clip-cli validate steps.xml --class XMSS`. Use `--json` for a list of findings.
-6. Correct the errors. Run `fm-object-clip-cli add steps.xml --class XMSS`.
+5. Run `fmclip validate steps.xml --class XMSS`. Use `--json` for a list of findings.
+6. Correct the errors. Run `fmclip add steps.xml --class XMSS`.
 
 Warnings do not stop `add`. The `--force` option skips validation and the portal check.
 Validation errors cover malformed XML, the wrong root or class content, and unbalanced If or Loop blocks.
 The catalog can omit new steps or list optional parameters as required. These differences produce warnings.
 The CLI does not evaluate calculations.
 
-For whole scripts, run `fm-object-clip-cli skeleton XMSC > script.xml`. Use `--class XMSC` with `validate`, `add` and `list`.
+For whole scripts, run `fmclip skeleton XMSC > script.xml`. Use `--class XMSC` with `validate`, `add` and `list`.
 The root must be `fmxmlsnippet` with type `FMObjectList`. Its children must be `Script` or `Group` elements.
 Only `XMSS` checks individual steps and blocks. Only `XML2` checks portals.
 For tables, fields and layout objects, use `XMTB`, `XMFD` and `XML2` respectively.

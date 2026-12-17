@@ -244,7 +244,7 @@ final class SnippetTests: XCTestCase {
     private func runCLI(_ args: [String]) throws -> (Int32, Data) {
         let process = Process()
         process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-            .appendingPathComponent("fm-object-clip-cli")
+            .appendingPathComponent("fmclip")
         process.arguments = ["--history", folder.path] + args
         let output = Pipe()
         process.standardOutput = output
