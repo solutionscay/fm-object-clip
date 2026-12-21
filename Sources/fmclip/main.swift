@@ -148,7 +148,10 @@ struct Arguments {
                     key = String(arg[..<eq])
                     inline = String(arg[arg.index(after: eq)...])
                 }
-                if Self.flagOptions.contains(key) {
+                if key == "--clear", inline != nil {
+                    // Not ignored as for the other flags: --clear=false must not delete a note.
+                    throw fail(.usage, "--clear takes no value")
+                } else if Self.flagOptions.contains(key) {
                     flags.insert(key)
                 } else if Self.valueOptions.contains(key) {
                     if let inline {

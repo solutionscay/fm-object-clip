@@ -84,7 +84,7 @@ fmclip note ID --clear
 fmclip add steps.xml --class XMSS --note "Needs the Log table."
 ```
 
-Only the `--json` output shows `note` (null if there is no note). Backups include notes.
+Only the `--json` output shows `note` (null if there is no note). Backups include notes. When you merge a backup, a clip that you already have gets the note from the backup only if it has no note.
 
 FMObjectClip 1.2.10 and older drop clip notes on their first write. Update every Mac that shares a history.
 

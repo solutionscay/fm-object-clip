@@ -78,7 +78,7 @@ final class ContextMenuTests: XCTestCase {
         XCTAssertEqual(store.entry(id: id)?.name, "External name")
 
         model.startRename()
-        try other.updateInfo(id: id, name: "New name", fmFile: "New file")
+        try other.setFileName(ids: [id], name: "New file", clipName: "New name")
         model.finishPrompt()
         let disk = try HistoryStore(folder: folder)
         XCTAssertEqual(disk.entry(id: id)?.fmFile, "New file")

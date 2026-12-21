@@ -433,17 +433,19 @@ public final class HistoryStore {
         }
     }
 
-    /// Sets the FileMaker file of the entries. An empty name clears it.
+    /// An empty file clears it. For a single clip, nil clipName preserves the name and "" clears it.
     @discardableResult
-    public func setFileName(ids: Set<String>, name: String?) throws -> HistoryEntry? {
+    public func setFileName(ids: Set<String>, name: String?, clipName: String? = nil) throws -> HistoryEntry? {
         guard !ids.isEmpty else { return nil }
         let file = Self.cleanFile(name)
+        let title = Self.cleanName(clipName)
         return try withLock {
             var remaining = ids
             var updated: HistoryEntry?
             for i in entries.indices {
                 guard remaining.remove(entries[i].id) != nil else { continue }
                 entries[i].fmFile = file
+                if clipName != nil, ids.count == 1 { entries[i].name = title }
                 updated = entries[i]
                 if remaining.isEmpty { break }
             }

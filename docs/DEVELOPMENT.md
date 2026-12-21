@@ -120,7 +120,7 @@ fmclip note ID --clear
 fmclip add steps.xml --class XMSS --note "Needs the Log table."
 ```
 
-`note` takes the same clip selectors as `show`. `--note -` reads stdin too. If `add` finds a duplicate, the note fills only a missing one, as `--fm-file` does. JSON entries include `note`, a string or null. The text output never shows it. `find-text`, `list --search` and the search in the app look in the note. `find-name` does not.
+`note` takes the same clip selectors as `show`. `--note -` reads stdin too. If `add` finds a duplicate, the note fills only a missing one, as `--fm-file` does. A backup merge follows the same rule: the note of a skipped duplicate fills only a missing note. JSON entries include `note`, a string or null. The text output never shows it. `find-text`, `list --search` and the search in the app look in the note. `find-name` does not.
 
 ## Entry order
 
