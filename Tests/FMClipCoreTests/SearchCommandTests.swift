@@ -98,7 +98,7 @@ final class SearchCommandTests: XCTestCase {
         let saved = try HistoryStore(folder: folder)
         XCTAssertEqual(saved.entries.compactMap(\.fmFile), ["Contacts", "Contacts"])
         XCTAssertEqual(saved.entry(id: field.id)?.name, field.name)
-        try saved.setFileName(ids: [step.id], name: "", clipName: "")
+        try saved.updateInfo(id: step.id, name: "", fmFile: "")
         XCTAssertNil(saved.entry(id: step.id)?.fmFile)
         XCTAssertEqual(saved.entry(id: step.id)?.displayTitle, step.title)
     }

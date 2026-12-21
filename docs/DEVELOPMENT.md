@@ -108,6 +108,20 @@ fmclip folder unpin Invoicing
 
 Use `--archived` for numbers in the archive. A missing selector cancels the entire operation. JSON entries and folders include `pinned` as a boolean. Pin metadata appears only in JSON. The CLI lists each clip once in its original order. Folder positions in `folder move` follow `folders`, with pinned folders first. A move must stay in its group.
 
+## Notes
+
+The index and the backups store the optional string `note` on an entry. The store removes white space at the two ends and keeps the line breaks inside the text. An empty note removes the field. Versions 1.2.10 and older drop clip notes on their first write.
+
+```sh
+fmclip note ID "One line"
+fmclip note ID -- "- starts with a hyphen"
+printf 'Line 1\nLine 2\n' | fmclip note ID -
+fmclip note ID --clear
+fmclip add steps.xml --class XMSS --note "Needs the Log table."
+```
+
+`note` takes the same clip selectors as `show`. `--note -` reads stdin too. If `add` finds a duplicate, the note fills only a missing one, as `--fm-file` does. JSON entries include `note`, a string or null. The text output never shows it. `find-text`, `list --search` and the search in the app look in the note. `find-name` does not.
+
 ## Entry order
 
 Every clip shows its current one-based place in its folder or in Uncategorized. The app numbers the full active folder before applying search or type filters. A clip shown as 2 keeps that number when a search hides clip 1. The archive view numbers its folders independently. Capture, deletion, archive, moves and drag operations can change which clip occupies a number. Use the entry ID when a reference must survive edits.

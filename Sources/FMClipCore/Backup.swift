@@ -488,6 +488,7 @@ extension HistoryEntry {
     /// The same entry with another id.
     func withID(_ id: String) -> HistoryEntry {
         HistoryEntry(id: id, cls: cls, time: time, title: title, titleVersion: titleVersion, sha256: sha256,
-                     source: source, fmFile: fmFile, name: name, folder: folder, position: position, canonical: canonical, archived: archived, pinned: pinned)
+                     source: source, fmFile: fmFile, note: note, name: name, folder: folder, position: position, canonical: canonical,
+                     archived: archived, pinned: pinned)
     }
 }

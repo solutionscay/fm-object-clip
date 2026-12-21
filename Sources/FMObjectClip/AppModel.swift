@@ -312,10 +312,10 @@ final class AppModel: ObservableObject {
         filter != nil || !search.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    /// True if the entry matches the class filter and the search text. The search looks in the shown title only
-    /// (`HistoryEntry.matchesName`), the same as `fmclip find-name`.
+    /// True if the entry matches the class filter and the search text. The search looks in the shown title and
+    /// the note (`HistoryEntry.matchesSearch`).
     func matches(_ e: HistoryEntry) -> Bool {
-        (filter == nil || e.cls == filter || (filter == .XMSC && e.cls == .XMSS)) && e.matchesName(search)
+        (filter == nil || e.cls == filter || (filter == .XMSC && e.cls == .XMSS)) && e.matchesSearch(search)
     }
 
     /// The rows of the list: folders with their entries, then the entries in no folder.
@@ -617,11 +617,13 @@ final class AppModel: ObservableObject {
     @Published var promptText = ""
 
     @Published var promptFile = ""
+    @Published var promptNote = ""
 
     func startRename() {
         guard let entry = selected else { return }
         promptFile = entry.fmFile ?? ""
         promptText = entry.name ?? ""
+        promptNote = entry.note ?? ""
         prompt = .renameEntry(entry)
     }
 
@@ -645,13 +647,10 @@ final class AppModel: ObservableObject {
         do {
             switch prompt {
             case .renameEntry(let entry):
-                // Compare with the sheet snapshot. A different writer may have changed either field since then.
-                let changedName = promptText == (entry.name ?? "") ? nil : promptText
-                if promptFile != (entry.fmFile ?? "") {
-                    try store.setFileName(ids: [entry.id], name: promptFile, clipName: changedName)
-                } else if let changedName {
-                    try store.rename(id: entry.id, to: changedName)
-                }
+                // Compare with the sheet snapshot. A different writer may have changed a field since then.
+                func changed(_ text: String, _ old: String?) -> String? { text == (old ?? "") ? nil : text }
+                try store.updateInfo(id: entry.id, name: changed(promptText, entry.name),
+                                     fmFile: changed(promptFile, entry.fmFile), note: changed(promptNote, entry.note))
             case .files(let ids):
                 try store.setFileName(ids: ids, name: promptFile)
             case .newFolder(let ids):

@@ -73,6 +73,21 @@ All clip selectors must exist for the command to change anything. Use `--archive
 
 FMObjectClip 1.2.9 and older drop clip pins the first time they save the history. Folder pins are kept. Update every Mac that shares a history.
 
+## Notes
+
+Add a note to a clip, for example how to paste it or what it needs. Choose **Edit Info…** and write in **Note**. The note shows above the code. Clips with a note have a note icon in the sidebar. The search in the app also finds text in notes.
+
+```sh
+fmclip note ID "Paste after the layout is on Stock Movements."
+fmclip note ID - < note.txt
+fmclip note ID --clear
+fmclip add steps.xml --class XMSS --note "Needs the Log table."
+```
+
+Only the `--json` output shows `note` (null if there is no note). Backups include notes.
+
+FMObjectClip 1.2.10 and older drop clip notes on their first write. Update every Mac that shares a history.
+
 ## Documentation
 
 Use **Edit Info…** to set a clip name and FileMaker file. Clear Name to restore the automatic title. Clear FileMaker file to show *Unknown*. Use **FileMaker File** in the context menu to update several clips together.

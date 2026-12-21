@@ -15,6 +15,9 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     public let sha256: String
     public let source: String
     public var fmFile: String? = nil
+    /// Free text of the user, one or more lines. Nil for no note (see `HistoryStore.cleanNote`).
+    public var note: String? = nil
+    public var hasNote: Bool { HistoryStore.cleanNote(note) != nil }
     public var name: String?
     /// The folder of the entry, or nil for no folder. Folders are flat.
     public var folder: String? {
@@ -39,7 +42,7 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     /// The title to show: the name if the entry has one, else the automatic title.
     public var displayTitle: String { name ?? title }
 
-    /// The name search of the app's toolbar and of `fmclip find-name`: true if the shown title
+    /// The name search of `fmclip find-name`, and a part of the app's toolbar search: true if the shown title
     /// (`displayTitle`) contains the text, in any case. Spaces at the start and at the end of the text do not count.
     /// An empty text matches every entry.
     public func matchesName(_ search: String) -> Bool {
@@ -47,11 +50,20 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
         return text.isEmpty || displayTitle.localizedCaseInsensitiveContains(text)
     }
 
+    /// True if the note contains the text, in any case. An empty text matches no note.
+    public func matchesNote(_ search: String) -> Bool {
+        let text = search.trimmingCharacters(in: .whitespaces)
+        return !text.isEmpty && note?.localizedCaseInsensitiveContains(text) == true
+    }
+
+    /// The search of the app's toolbar: the shown title or the note.
+    public func matchesSearch(_ search: String) -> Bool { matchesName(search) || matchesNote(search) }
+
     /// True when the entry itself is archived (not only its folder).
     public var isArchivedEntry: Bool { archived == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, cls = "class", time, title, titleVersion, sha256, source, name, fmFile, folder, canonical, archived, pinned, position
+        case id, cls = "class", time, title, titleVersion, sha256, source, name, fmFile, note, folder, canonical, archived, pinned, position
     }
 }
 
@@ -239,18 +251,20 @@ public final class HistoryStore {
     /// FileMaker can put one object on the clipboard two times, compact and then pretty-printed. The entry keeps the
     /// bytes of the first capture.
     /// A new name replaces the name of that entry, and a new folder moves that entry to the folder. A capture with
-    /// no name or no folder keeps the name or the folder of that entry. The store makes the folder if it does not exist.
+    /// no name or no folder keeps the name or the folder of that entry. A file name or a note fills only a missing one,
+    /// so a repeated add never overwrites a note. The store makes the folder if it does not exist.
     /// For a capture from the clipboard, a folder with the name of the uncategorized group is no folder (see
     /// `isUncategorizedLabel`).
     @discardableResult
-    public func add(_ data: Data, cls: FMClass, name: String? = nil, fmFile: String? = nil, folder: String? = nil,
-                    order: Int? = nil, source: String = "clipboard", now: Date = Date()) throws -> HistoryEntry {
-        try addWithResult(data, cls: cls, name: name, fmFile: fmFile, folder: folder, order: order, source: source, now: now).entry
+    public func add(_ data: Data, cls: FMClass, name: String? = nil, fmFile: String? = nil, note: String? = nil,
+                    folder: String? = nil, order: Int? = nil, source: String = "clipboard", now: Date = Date()) throws -> HistoryEntry {
+        try addWithResult(data, cls: cls, name: name, fmFile: fmFile, note: note, folder: folder, order: order, source: source,
+                          now: now).entry
     }
 
     /// A restore rewrite returns the existing entry without recording a capture.
-    package func addWithResult(_ data: Data, cls: FMClass, name: String?, fmFile: String? = nil, folder: String?, order: Int?,
-                               source: String = "clipboard", now: Date = Date()) throws -> (entry: HistoryEntry, recorded: Bool) {
+    package func addWithResult(_ data: Data, cls: FMClass, name: String?, fmFile: String? = nil, note: String? = nil,
+                               folder: String?, order: Int?, source: String = "clipboard", now: Date = Date()) throws -> (entry: HistoryEntry, recorded: Bool) {
         try withLock {
             let time = Self.isoTime(now)
             let hash = Self.sha256(data)
@@ -258,6 +272,7 @@ public final class HistoryStore {
             let position = order.flatMap { $0 > 0 ? $0 - 1 : nil }
             let name = Self.cleanName(name)
             let fmFile = Self.cleanFile(fmFile)
+            let note = Self.cleanNote(note)
             var folderName = Self.cleanName(folder)
             if source == "clipboard", let f = folderName, isUncategorizedLabel(f) { folderName = nil }
             if source == "clipboard", name == nil, fmFile == nil, folderName == nil, position == nil, let restore = lastRestore(),
@@ -273,6 +288,7 @@ public final class HistoryStore {
                 var entry = entries.remove(at: i)
                 entry.time = time
                 if entry.fmFile == nil { entry.fmFile = fmFile }
+                if entry.note == nil { entry.note = note }
                 if let name { entry.name = name }
                 if let folder { entry.folder = folder }
                 if let position { entry.position = position }
@@ -287,7 +303,8 @@ public final class HistoryStore {
             try unarchiveFolderUnlocked(folder)
             let entry = HistoryEntry(id: Self.makeID(now), cls: cls, time: time,
                                      title: Titles.title(for: cls, data: data, time: time), titleVersion: Titles.version,
-                                     sha256: hash, source: source, fmFile: fmFile, name: name, folder: folder, position: position, canonical: key)
+                                     sha256: hash, source: source, fmFile: fmFile, note: note, name: name, folder: folder,
+                                     position: position, canonical: key)
             try data.write(to: fileURL(for: entry), options: .atomic)
             entries.insert(entry, at: 0)
             trimToLimit()
@@ -402,19 +419,31 @@ public final class HistoryStore {
         name.flatMap { FMPasteboard.cleanLabel($0, removingSuffix: ".fmp12") }
     }
 
-    /// An empty file clears it. For a single clip, nil clipName preserves the name and "" clears it.
+    /// Changes the name, the FileMaker file and the note of one entry in one write. Nil keeps a value and "" clears it.
     @discardableResult
-    public func setFileName(ids: Set<String>, name: String?, clipName: String? = nil) throws -> HistoryEntry? {
+    public func updateInfo(id: String, name: String? = nil, fmFile: String? = nil, note: String? = nil) throws -> HistoryEntry? {
+        try withLock {
+            guard let i = entries.firstIndex(where: { $0.id == id }) else { return nil }
+            let before = entries[i]
+            if let name { entries[i].name = Self.cleanName(name) }
+            if let fmFile { entries[i].fmFile = Self.cleanFile(fmFile) }
+            if let note { entries[i].note = Self.cleanNote(note) }
+            if entries[i] != before { try saveIndex() }
+            return entries[i]
+        }
+    }
+
+    /// Sets the FileMaker file of the entries. An empty name clears it.
+    @discardableResult
+    public func setFileName(ids: Set<String>, name: String?) throws -> HistoryEntry? {
         guard !ids.isEmpty else { return nil }
         let file = Self.cleanFile(name)
-        let title = Self.cleanName(clipName)
         return try withLock {
             var remaining = ids
             var updated: HistoryEntry?
             for i in entries.indices {
                 guard remaining.remove(entries[i].id) != nil else { continue }
                 entries[i].fmFile = file
-                if clipName != nil, ids.count == 1 { entries[i].name = title }
                 updated = entries[i]
                 if remaining.isEmpty { break }
             }
@@ -935,15 +964,15 @@ public final class HistoryStore {
 
     /// What a search text looks in.
     public enum SearchScope: Equatable {
-        /// The shown title only, as the app's toolbar search (`HistoryEntry.matchesName`).
+        /// The shown title only (`HistoryEntry.matchesName`).
         case name
-        /// The name, the automatic title and the XML.
+        /// The name, the automatic title, the note and the XML.
         case fullText
     }
 
     /// The entries that match the folder, the archive state, the class and the search text, in any case. With
-    /// `searchIn: .fullText` (the default) the text can be in the name, the automatic title or the XML. With `.name`
-    /// it must be in the shown title, as in the app.
+    /// `searchIn: .fullText` (the default) the text can be in the name, the automatic title, the note or the XML. With
+    /// `.name` it must be in the shown title.
     public func query(scope: FolderScope = .any, archive: ArchiveScope = .all, cls: FMClass? = nil, search: String? = nil,
                       searchIn: SearchScope = .fullText, limit: Int? = nil) -> [HistoryEntry] {
         let text = (search ?? "").trimmingCharacters(in: .whitespaces)
@@ -962,7 +991,8 @@ public final class HistoryStore {
             if let cls, e.cls != cls { return false }
             if text.isEmpty { return true }
             if searchIn == .name { return e.matchesName(text) }
-            if e.displayTitle.localizedCaseInsensitiveContains(text) || e.title.localizedCaseInsensitiveContains(text) {
+            if e.displayTitle.localizedCaseInsensitiveContains(text) || e.title.localizedCaseInsensitiveContains(text)
+                || e.matchesNote(text) {
                 return true
             }
             let xml = (try? data(for: e)).map { String(decoding: $0, as: UTF8.self) } ?? ""
@@ -1009,6 +1039,12 @@ public final class HistoryStore {
     public static func cleanName(_ name: String?) -> String? {
         let clean = (name ?? "").components(separatedBy: .newlines).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
+        return clean.isEmpty ? nil : clean
+    }
+
+    /// The note without white space at the two ends. The line breaks inside it stay. Nil if nothing is left.
+    public static func cleanNote(_ note: String?) -> String? {
+        let clean = (note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return clean.isEmpty ? nil : clean
     }
 
