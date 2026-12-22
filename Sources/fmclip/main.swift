@@ -25,25 +25,31 @@ Read commands:
                               --search TEXT is the same as find-text
   find-name TEXT [--folder NAME | --no-folder] [--active | --archived] [--class C] [--limit N]
                               the entries whose shown name contains TEXT (the name, or the automatic
-                              title if there is none; any case), as the search in the app; output as list
+                              title if there is none; any case); output as list. The search in the
+                              app looks in this name and in the note
   find-text TEXT [--folder NAME | --no-folder] [--active | --archived] [--class C] [--limit N]
-                              the entries that contain TEXT in the name, the automatic title or the XML
-                              (any case); output as list
+                              the entries that contain TEXT in the name, the automatic title, the note or
+                              the XML (any case); output as list
   show CLIP                   the data of one entry
   xml CLIP                    the stored XML bytes of the entry, to stdout
   folders                     pinned folders first, with counts and archive marks
   info                        the FileMaker objects on the clipboard now
 
 Write commands:
-  add FILE.xml --class C [--name NAME] [--fm-file NAME] [--folder NAME] [--order N] [--force]
-                              add an entry from a file (same rules as a capture: the same class
+  add FILE.xml --class C [--name NAME] [--fm-file NAME] [--note TEXT|-] [--folder NAME]
+      [--order N] [--force]   add an entry from a file (same rules as a capture: the same class
                               and XML gives no new entry, it updates the name and the folder);
+                              --note TEXT adds a note if the entry has none (- reads stdin);
                               --order N supplies a positive sort hint within the folder
                               --force skips validation and the XML2 first-row portal check
   restore CLIP [--force]      put the entry on the clipboard, with its class (then Cmd+V in FileMaker);
                               the same portal check as add, unless --force
   set-file CLIP [--] NAME     set the FileMaker file name without .fmp12 ("" clears it)
                               use -- before a name that starts with -
+  note CLIP [--] TEXT         set the note of the entry, one or more lines ("" clears it);
+                              use -- before a text that starts with -; only --json shows the note
+  note CLIP -                 read the note from stdin
+  note CLIP --clear           remove the note
   rename ID NAME              give the entry a name; NAME "" gives the automatic title again
   move ID FOLDER              move the entry to the folder (made if necessary)
   move ID --no-folder         take the entry out of its folder
@@ -123,9 +129,9 @@ struct Arguments {
     var values: [String: String] = [:]
     var flags: Set<String> = []
 
-    static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--category", "--name", "--fm-file", "--order"]
+    static let valueOptions: Set<String> = ["--history", "--folder", "--class", "--search", "--limit", "--category", "--name", "--fm-file", "--note", "--order"]
     static let flagOptions: Set<String> = ["--json", "--no-folder", "--help", "-h", "--force", "--replace", "--active",
-                                           "--archived", "--template"]
+                                           "--archived", "--template", "--clear"]
 
     init(_ raw: [String]) throws {
         var i = 0
@@ -142,7 +148,10 @@ struct Arguments {
                     key = String(arg[..<eq])
                     inline = String(arg[arg.index(after: eq)...])
                 }
-                if Self.flagOptions.contains(key) {
+                if key == "--clear", inline != nil {
+                    // Not ignored as for the other flags: --clear=false must not delete a note.
+                    throw fail(.usage, "--clear takes no value")
+                } else if Self.flagOptions.contains(key) {
                     flags.insert(key)
                 } else if Self.valueOptions.contains(key) {
                     if let inline {
@@ -186,6 +195,7 @@ func entryJSON(_ e: HistoryEntry, _ store: HistoryStore, number: Int? = nil) -> 
         "bytes": size,
         "file": url.path,
         "fmFile": e.fmFile as Any? ?? NSNull(),
+        "note": e.note as Any? ?? NSNull(),
         "canonical": store.canonicalKey(for: e) as Any? ?? NSNull(),
         "archived": store.isArchived(e),
         "pinned": e.isPinned,
@@ -225,6 +235,15 @@ func oneLine(_ s: String) -> String {
 }
 
 // MARK: - Commands
+
+/// The text of a note argument: `-` reads all of stdin, which must be UTF-8.
+func noteText(_ value: String) throws -> String {
+    guard value == "-" else { return value }
+    guard let text = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) else {
+        throw fail(.error, "the note on stdin is not UTF-8 text")
+    }
+    return text
+}
 
 func openStore(_ args: Arguments) throws -> HistoryStore {
     let folder = args.values["--history"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? HistoryStore.defaultFolder
@@ -290,6 +309,8 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         return
     }
     if p[0] != "add", args.values["--fm-file"] != nil { throw fail(.usage, "--fm-file is only valid with add") }
+    if p[0] != "add", args.values["--note"] != nil { throw fail(.usage, "--note is only valid with add") }
+    if p[0] != "note", args.flags.contains("--clear") { throw fail(.usage, "--clear is only valid with note") }
     if p[0] != "add", args.values["--order"] != nil { throw fail(.usage, "--order is only valid with add") }
     if args.flags.contains("--archived") && args.flags.contains("--active") { throw fail(.usage, "give --active or --archived, not both") }
     switch p[0] {
@@ -396,7 +417,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         if args.json {
             printJSON(entryJSON(e, store, number: clip.number))
         } else {
-            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) where k != "fmFile" && k != "pinned" {
+            for (k, v) in entryJSON(e, store, number: clip.number).sorted(by: { $0.key < $1.key }) where !["fmFile", "note", "pinned"].contains(k) {
                 print("\(k): \(v is NSNull ? "-" : "\(v)")")
             }
         }
@@ -434,7 +455,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         }
 
     case "add":
-        try need(args, 2, "add FILE.xml --class C [--name NAME] [--fm-file NAME] [--folder NAME] [--order N] [--force]")
+        try need(args, 2, "add FILE.xml --class C [--name NAME] [--fm-file NAME] [--note TEXT|-] [--folder NAME] [--order N] [--force]")
         guard let cls = try parseClass(args.values["--class"]) else { throw fail(.usage, "add needs --class C") }
         let order = try args.values["--order"].map { text in
             guard let number = FMPasteboard.parseOrder(text) else { throw fail(.usage, "--order needs a positive integer") }
@@ -450,7 +471,7 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         try refuseBadPortals(cls, data, args)
         let store = try openStore(args)
         let e = try store.add(data, cls: cls, name: args.values["--name"], fmFile: args.values["--fm-file"],
-                              folder: args.values["--folder"],
+                              note: try args.values["--note"].map(noteText), folder: args.values["--folder"],
                               order: order, source: "cli")
         if args.json { printJSON(entryJSON(e, store)) } else { print(line(e)) }
 
@@ -468,6 +489,16 @@ func run(_ args: Arguments, pasteboard: NSPasteboard? = nil) throws {
         let store = try openStore(args)
         let clip = try resolveClip(store, args)
         guard let e = try store.setFileName(ids: [clip.entry.id], name: p[2]) else {
+            throw fail(.notFound, "no entry with the id \(clip.entry.id)")
+        }
+        if args.json { printJSON(entryJSON(e, store, number: clip.number)) } else { print(line(e)) }
+
+    case "note":
+        let clear = args.flags.contains("--clear")
+        try need(args, clear ? 2 : 3, "note CLIP [--] TEXT | note CLIP - | note CLIP --clear")
+        let store = try openStore(args)
+        let clip = try resolveClip(store, args)
+        guard let e = try store.updateInfo(id: clip.entry.id, note: clear ? "" : noteText(p[2])) else {
             throw fail(.notFound, "no entry with the id \(clip.entry.id)")
         }
         if args.json { printJSON(entryJSON(e, store, number: clip.number)) } else { print(line(e)) }

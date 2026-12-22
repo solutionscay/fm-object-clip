@@ -86,13 +86,26 @@ struct ClipInfo: View {
         field("clock", "Captured", !stacked && width < 720
               ? ContentView.shortTime(entry.time) : ContentView.displayTime(entry.time), compact: compact)
             .fixedSize()
+        if stacked, let line = HistoryStore.cleanNote(entry.note)?.components(separatedBy: .newlines).first {
+            // The one row with two lines: one line is too short for most notes.
+            HStack(alignment: .top, spacing: 6) {
+                fieldIcon("note.text").frame(height: 16)
+                Text("Note").foregroundStyle(.secondary).fixedSize()
+                Text(line).lineSpacing(1).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(minHeight: 16, alignment: .top)
+        }
+    }
+
+    private func fieldIcon(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 14)
     }
 
     @ViewBuilder private func field(_ icon: String, _ label: String, _ value: String?,
                                     compact: Bool, editable: Bool = false) -> some View {
         if !stacked { Divider().frame(height: 12) }
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 14)
+            fieldIcon(icon)
             if !compact { Text(label).foregroundStyle(.secondary).fixedSize() }
             let text = Text(value ?? "Unknown").italic(value == nil)
                 .foregroundStyle(value == nil ? Color.secondary : Color.primary)

@@ -346,25 +346,32 @@ struct ContentView: View {
         if model.listSelection.count > 1 {
             MultiSelectionSummary(entries: model.selectedEntries)
         } else if let entry = model.selected {
-            VStack(alignment: .leading, spacing: 10) {
-                ClipInfo(entry: entry)
+            GeometryReader { geo in
+                VStack(alignment: .leading, spacing: 10) {
+                    ClipInfo(entry: entry)
 
-                VStack(alignment: .leading, spacing: 0) {
-                    if !model.showXML, let summary = model.summary(for: entry) {
-                        CodeTextView(text: XMLHighlighter.plain(summary))
-                    } else {
-                        if !model.showXML {
-                            Text("Cannot make a summary of this entry. This is the XML.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .padding(10)
-                        }
-                        CodeTextView(text: model.formattedXML(for: entry))
+                    if let note = HistoryStore.cleanNote(entry.note) {
+                        NoteBand(note: note, search: model.search, maxHeight: geo.size.height * 0.4)
+                            .id(entry.id)
                     }
+
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !model.showXML, let summary = model.summary(for: entry) {
+                            CodeTextView(text: XMLHighlighter.plain(summary))
+                        } else {
+                            if !model.showXML {
+                                Text("Cannot make a summary of this entry. This is the XML.")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                    .padding(10)
+                            }
+                            CodeTextView(text: model.formattedXML(for: entry))
+                        }
+                    }
+                    .contentPanel(cornerRadius: 14)
                 }
-                .contentPanel(cornerRadius: 14)
+                .padding(12)
             }
-            .padding(12)
         } else {
             Text("Select an entry.")
                 .foregroundStyle(.secondary)
@@ -407,6 +414,27 @@ private struct NamePrompt: View {
         }
     }
 
+    /// Return makes a new line here, so the sheet has a second shortcut for Save.
+    private var noteField: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Note").font(.callout).foregroundStyle(.secondary)
+            TextEditor(text: $model.promptNote)
+                .font(.system(size: 13))
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 2).padding(.vertical, 5)
+                .frame(height: 96)
+                .background(Color(nsColor: .textBackgroundColor), in: shape)
+                .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
+                .accessibilityLabel("Note")
+            Text("Return makes a new line. Command-Return saves.").font(.caption).foregroundStyle(.secondary)
+        }
+        .background {
+            Button("Save", action: model.finishPrompt).keyboardShortcut(.return, modifiers: .command)
+                .opacity(0).accessibilityHidden(true)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(prompt.title).font(.headline)
@@ -420,7 +448,7 @@ private struct NamePrompt: View {
                         .focused($nameFocused)
                         .onSubmit(model.finishPrompt)
                 }
-                if case .renameEntry = prompt { fileField }
+                if case .renameEntry = prompt { fileField; noteField }
             }
             HStack {
                 Spacer()
@@ -566,6 +594,7 @@ struct EntryRow: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
+                if entry.hasNote { NoteMark(matched: entry.matchesNote(model.search)) }
                 if number != nil && entry.isPinned { PinMark() }
                 if copied {
                     Label("Copied", systemImage: "checkmark.circle.fill")
@@ -603,7 +632,7 @@ struct EntryRow: View {
         }
         .onHover { hover = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? model.uncategorizedName), Captured \(ContentView.displayTime(entry.time))\(entry.isPinned ? ", pinned" : "")")
+        .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? model.uncategorizedName), Captured \(ContentView.displayTime(entry.time))\(entry.isPinned ? ", pinned" : "")\(entry.hasNote ? ", has note" : "")")
         .animation(.easeOut(duration: 0.15), value: copied)
     }
 }

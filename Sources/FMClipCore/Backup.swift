@@ -245,7 +245,8 @@ extension HistoryStore {
     }
 
     /// Adds the entries of the backup that are not in the history. An entry with the same class and the same content
-    /// (the same rule as a capture) is skipped. A new entry keeps its id, time, name, folder and bytes; if its id is
+    /// (the same rule as a capture) is skipped, but its note fills a missing note of the entry in the history. A note
+    /// in the history never changes. A new entry keeps its id, time, name, folder and bytes; if its id is
     /// in use, it gets a new id. The missing folders go after the current folders, in the order of the backup.
     /// The settings do not change. The size limit deletes nothing here.
     @discardableResult
@@ -253,6 +254,7 @@ extension HistoryStore {
         try withLock {
             var result = MergeResult()
             var written: [URL] = []
+            var notesFilled = false
             let oldFolders = folders
             let oldArchived = archivedFolders
             let oldPinned = pinnedFolders
@@ -278,7 +280,11 @@ extension HistoryStore {
                 for item in backup.items {
                     var entry = item.entry
                     let key = Canonical.key(for: item.data)
-                    if duplicateIndex(cls: entry.cls, sha256: entry.sha256, canonical: key) != nil {
+                    if let i = duplicateIndex(cls: entry.cls, sha256: entry.sha256, canonical: key) {
+                        if !entries[i].hasNote, let note = Self.cleanNote(entry.note) {
+                            entries[i].note = note
+                            notesFilled = true
+                        }
                         result.skippedDuplicates += 1
                         continue
                     }
@@ -300,7 +306,7 @@ extension HistoryStore {
                     if archivedFolders != oldArchived { try saveArchivedFolders() }
                     if pinnedFolders != oldPinned { try savePinnedFolders() }
                 }
-                if result.added > 0 { try saveIndex() }
+                if result.added > 0 || notesFilled { try saveIndex() }
             } catch {
                 // Nothing changes: remove the new files and read the old index and folders again.
                 for url in written { try? FileManager.default.removeItem(at: url) }
@@ -488,6 +494,7 @@ extension HistoryEntry {
     /// The same entry with another id.
     func withID(_ id: String) -> HistoryEntry {
         HistoryEntry(id: id, cls: cls, time: time, title: title, titleVersion: titleVersion, sha256: sha256,
-                     source: source, fmFile: fmFile, name: name, folder: folder, position: position, canonical: canonical, archived: archived, pinned: pinned)
+                     source: source, fmFile: fmFile, note: note, name: name, folder: folder, position: position, canonical: canonical,
+                     archived: archived, pinned: pinned)
     }
 }
