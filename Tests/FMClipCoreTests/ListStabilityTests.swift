@@ -69,8 +69,10 @@ final class ListStabilityTests: XCTestCase {
         withAnimation { _ = model.reloadFromDisk() }
         settle()
         XCTAssertEqual(model.entries.count, 2)
-        XCTAssertFalse(log.seen.isEmpty)
-        XCTAssertTrue(log.seen.allSatisfy { $0.animation == nil && $0.disablesAnimations })
+        // SwiftUI can add a later update of its own, with the default transaction. That one has no animation either.
+        let seen = log.seen.map { "animation: \($0.animation != nil), disabled: \($0.disablesAnimations)" }
+        XCTAssertFalse(log.seen.contains { $0.animation != nil }, "\(seen)")
+        XCTAssertTrue(log.seen.contains { $0.animation == nil && $0.disablesAnimations }, "\(seen)")
     }
 
     /// The real window contents, with rows that come and go above the others. A layout loop would hang this test.
