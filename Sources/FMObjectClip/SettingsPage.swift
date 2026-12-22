@@ -201,7 +201,7 @@ private struct HistorySettings: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 LimitField()
-                Note("When there are more uncategorized entries, the app deletes the oldest ones. Entries in folders and archived entries do not count, and the app never deletes them. Now: \(model.uncategorizedCount) uncategorized.")
+                Note("When there are more uncategorized entries, the app deletes the oldest ones. Entries in folders, archived entries and pinned entries do not count, and the app never deletes them. Now: \(model.uncategorizedCount) uncategorized.")
             }
         } header: {
             Text("Uncategorized entries")
@@ -265,7 +265,7 @@ private struct LimitField: View {
             Button("Cancel", role: .cancel) { cancelLimit() }
             Button("OK", role: .destructive) { confirmLimit() }
         } message: {
-            Text("The new limit is lower than the number of uncategorized entries now. Entries in folders and archived entries stay.")
+            Text("The new limit is lower than the number of uncategorized entries now. Entries in folders, archived entries and pinned entries stay.")
         }
     }
 
