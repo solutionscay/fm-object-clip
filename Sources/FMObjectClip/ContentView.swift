@@ -7,8 +7,6 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.undoManager) private var undoManager
     @State private var dropFeedback = ListDropFeedback()
-    @State private var hoverID: String?
-    @State private var cardID: String?
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -107,26 +105,6 @@ struct ContentView: View {
                     .frame(minWidth: ListWidth.minDetail, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: hoverID) {
-            cardID = nil
-            guard let id = hoverID else { return }
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            if hoverID == id { cardID = id }
-        }
-        .overlayPreferenceValue(HoverAnchor.self) { anchor in
-            GeometryReader { geo in
-                if let anchor, let cardID, cardID == hoverID,
-                   let id = model.hoveredEntry, let entry = model.store?.entry(id: id) {
-                    let top = geo[anchor].minY - 8
-                    ClipInfo(entry: entry, stacked: true)
-                        .alignmentGuide(.top) { size in -max(0, min(top, geo.size.height - size.height)) }
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .offset(x: listWidth(in: geo.size.width) + 6)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
         // On their own views: SwiftUI shows only one of several dialogs that sit on the same view.
         .background { Color.clear.modifier(DeleteConfirmation()) }
         .background {
@@ -173,6 +151,8 @@ struct ContentView: View {
     /// when it is expanded. The entries in no folder come after the folders.
     /// Custom rows instead of List, so that the selection is a soft tint and not the accent fill.
     /// Click selects, double-click copies. The key monitor gives Up, Down, Return and Delete.
+    /// Rows come and go with no transition: a transition in the lazy stack can keep SwiftUI in a layout loop (#50).
+    /// `.identity` is necessary, because a row with no transition modifier fades in an animated change.
     private var list: some View {
         let rows = model.rows
         return ScrollViewReader { proxy in
@@ -183,21 +163,21 @@ struct ContentView: View {
                         case .pinned(let count, let expanded):
                             GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
                                      first: true, pinnedSection: true)
-                                .transition(rowTransition)
+                                .transition(.identity)
                         case .shortcut(let entry):
                             entryRow(entry, number: nil, indented: true, rowID: row.id)
-                                .transition(rowTransition)
+                                .transition(.identity)
                         case .folder(let name, let count, let expanded):
                             GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
                                      first: row.id == rows.first?.id)
-                                .transition(rowTransition)
+                                .transition(.identity)
                         case .noFolder(let count, let expanded):
                             GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
                                      first: row.id == rows.first?.id)
-                                .transition(rowTransition)
+                                .transition(.identity)
                         case .entry(let clip, let indented):
                             entryRow(clip.entry, number: clip.number, indented: indented, rowID: row.id)
-                                .transition(rowTransition)
+                                .transition(.identity)
                         }
                     }
                 }
@@ -227,17 +207,9 @@ struct ContentView: View {
         }
     }
 
-    /// Rows that come or go (archive, unarchive, delete, move, Undo) slide in from the leading edge and fade. With
-    /// Reduce Motion they only fade.
-    private var rowTransition: AnyTransition {
-        reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity)
-    }
-
     private func entryRow(_ entry: HistoryEntry, number: Int?, indented: Bool, rowID: String) -> some View {
         EntryRow(entry: entry, number: number, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
             .id(rowID)
-            .anchorPreference(key: HoverAnchor.self, value: .bounds) { cardID == rowID ? $0 : nil }
-            .onDisappear { if hoverID == rowID { hoverID = nil } }
             // A drag of a selected row takes all the selected entries (one id on each line).
             .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
             .onTapGesture(count: 2) {
@@ -249,9 +221,7 @@ struct ContentView: View {
                 model.focusList()  // leave the search field or the XML view: Cmd+A and Delete now act on the list
             })
             .onHover { inside in
-                if inside && NSEvent.pressedMouseButtons == 0 { hoverID = rowID }
-                else if hoverID == rowID { hoverID = nil }
-                // The key monitor reads this row on a right-click, before the context menu opens.
+                // The mouse monitor reads this row on a right-click, before the context menu opens.
                 if inside { model.hoveredEntry = entry.id } else if model.hoveredEntry == entry.id { model.hoveredEntry = nil }
             }
             // The Finder rule: if the row is in the selection, each item acts on all the selected entries.
@@ -263,10 +233,7 @@ struct ContentView: View {
     private func installMouseMonitor() {
         guard mouseMonitor == nil else { return }
         let model = model
-        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown, .otherMouseDown,
-                                                            .scrollWheel, .leftMouseDragged, .rightMouseDragged]) { event in
-            hoverID = nil
-            guard event.type == .rightMouseDown || event.type == .leftMouseDown else { return event }
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
             guard event.type == .rightMouseDown || event.modifierFlags.contains(.control) else { return event }
             guard let window = event.window, !(window is NSPanel), window.attachedSheet == nil,
                   let id = model.hoveredEntry else { return event }
@@ -286,7 +253,6 @@ struct ContentView: View {
         let model = model
         let feedback = dropFeedback
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            hoverID = nil
             if event.keyCode == 53 { feedback.clear() }
             // The delete question: Escape always cancels. For a folder, Return is on Cancel (the default button),
             // so Cancel has no Escape key of its own.
@@ -384,7 +350,7 @@ struct ContentView: View {
         ShortTime.parse(iso).map { ShortTime.format($0) } ?? iso
     }
 
-    /// The full date and time, for the detail pane and the tooltip of a row.
+    /// The full date and time, for the detail pane and VoiceOver.
     static func displayTime(_ iso: String) -> String {
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

@@ -6,7 +6,7 @@ When you copy scripts, script steps, tables, fields or layout objects in FileMak
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01-main-window-dark.png">
-  <img src="docs/screenshots/01-main-window-light.png" width="860" alt="The fm-object-clip window. On the left, the Pinned section shows two pinned clips. Below it, the pinned folder Inventory and the open folders Invoicing and Customers list the captured objects, each with a colored type icon and a date. On the right, the selected script, Inventory - Adjust Stock, shows its steps. The bar above the steps shows the type, FileMaker file, folder and captured time. A card next to the row under the pointer shows the same details for that clip.">
+  <img src="docs/screenshots/01-main-window-light.png" width="860" alt="The fm-object-clip window. On the left, the Pinned section shows two pinned clips. Below it, the pinned folder Inventory and the open folders Invoicing and Customers list the captured objects, each with a colored type icon and a date. On the right, the selected script, Inventory - Adjust Stock, shows its steps. The bar above the steps shows the type, FileMaker file, folder and captured time. The image is from version 1.2.10: the card next to the row under the pointer is not in version 1.2.13 and later.">
 </picture>
 
 fm-object-clip keeps only FileMaker objects. It never keeps plain text, and no setting changes this.
@@ -50,7 +50,7 @@ Later updates install from inside the app. Select **fm-object-clip > Check for U
 4. Drag entries onto a folder or Uncategorized to move them. Drop above or below another entry to set their order. A drag includes all selected entries when it starts on a selected row. The default limit is 500 active, unpinned entries in no folder. The app deletes the oldest of those entries when there are more.
 
 For whole scripts (`XMSC`), copy and paste in the Script Workspace script list. For script steps (`XMSS`), use the step editor.
-In the sidebar, each type has its own icon. The top bar and the hover card show the type name: **Script** (**Scripts** for more than one) or **Script Steps**. Choose **View > Scripts** (Cmd+2) to show both.
+In the sidebar, each type has its own icon. The top bar shows the type name: **Script** (**Scripts** for more than one) or **Script Steps**. Choose **View > Scripts** (Cmd+2) to show both.
 
 ## Pins
 
