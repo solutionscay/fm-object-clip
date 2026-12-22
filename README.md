@@ -9,7 +9,7 @@ When you copy scripts, script steps, tables, fields or layout objects in FileMak
   <img src="docs/screenshots/01-main-window-light.png" width="860" alt="The fm-object-clip window. On the left, the Pinned section shows two pinned clips. Below it, the pinned folder Inventory and the open folders Invoicing and Customers list the captured objects, each with a colored type icon and a date. On the right, the selected script, Inventory - Adjust Stock, shows its steps. The bar above the steps shows the type, FileMaker file, folder and captured time. A card next to the row under the pointer shows the same details for that clip.">
 </picture>
 
-*This screenshot is from an earlier version. Version 1.2.13 and later do not have the card that shows next to the row under the pointer.*
+*This screenshot is from an earlier version. Version 1.2.14 and later do not have the card that shows next to the row under the pointer.*
 
 fm-object-clip keeps only FileMaker objects. It never keeps plain text, and no setting changes this.
 
