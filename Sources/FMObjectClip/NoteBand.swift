@@ -35,6 +35,7 @@ struct NoteBand: View {
             Image(systemName: "note.text")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .frame(width: 36, height: 17)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 noteText(NoteText.attributed(note, highlighting: ranges), expanded: expanded, match: ranges.first)
                     .background(alignment: .topLeading) { measures }
@@ -44,6 +45,11 @@ struct NoteBand: View {
                 }
             }
             .frame(maxWidth: 680, alignment: .leading)
+            // Not on the full band: the pencil keeps its own name.
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Note")
+            .accessibilityValue(note)
+            .accessibilityAction(named: "Edit Info…", model.startRename)
             Spacer(minLength: 0)
             // Always in the layout, so that the text and the code do not move when the pointer comes.
             editButton.frame(width: 22, height: 17)
@@ -59,10 +65,8 @@ struct NoteBand: View {
         .onPreferenceChange(HeightKey.self) { heights = $0 }
         // A new search can match a hidden line: open the note again, also after Show less.
         .onChange(of: search) { _ in if opened == false { opened = nil } }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Note")
-        .accessibilityValue(note)
-        .accessibilityAction(named: "Edit Info…", model.startRename)
+        // Without an explicit action, a click on a link does nothing here.
+        .environment(\.openURL, OpenURLAction { NoteText.open($0) })
     }
 
     private var editButton: some View {
@@ -75,6 +79,7 @@ struct NoteBand: View {
         }
         .buttonStyle(.borderless)
         .help("Edit Info…")
+        .accessibilityLabel("Edit Info")
         .focused($pencilFocused)
         .opacity(hover || pencilFocused ? 1 : 0)
     }
@@ -172,13 +177,21 @@ enum NoteText {
         return result
     }
 
+    /// Not file: or an app scheme: a note can come from another person, in a backup.
+    static func canOpen(_ url: URL) -> Bool { ["http", "https", "mailto"].contains(url.scheme?.lowercased()) }
+
+    /// Opens a link of the note in the default app for it. Tests give another opener.
+    static func open(_ url: URL, with opener: (URL) -> Bool = { NSWorkspace.shared.open($0) }) -> OpenURLAction.Result {
+        guard canOpen(url), opener(url) else { return .discarded }
+        return .handled
+    }
+
     static func attributed(_ note: String, highlighting ranges: [Range<String.Index>] = []) -> AttributedString {
         var result = AttributedString(note)
         let all = NSRange(note.startIndex..., in: note)
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         for match in detector?.matches(in: note, range: all) ?? [] {
-            // Not file: or an app scheme: a note can come from another person, in a backup.
-            guard let url = match.url, ["http", "https", "mailto"].contains(url.scheme?.lowercased()),
+            guard let url = match.url, canOpen(url),
                   let range = Range(match.range, in: result) else { continue }
             result[range].link = url
             result[range].foregroundColor = .accentColor

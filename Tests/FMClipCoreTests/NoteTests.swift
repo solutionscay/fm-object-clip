@@ -310,6 +310,19 @@ final class NoteTests: XCTestCase {
         }
     }
 
+    func testLinkActionOpensOnlyWebAndMailLinks() throws {
+        var opened: [String] = []
+        let opener: (URL) -> Bool = { opened.append($0.absoluteString); return true }
+        let allowed = ["http://example.com/a", "HTTPS://example.com/a", "mailto:help@example.com"]
+        for text in allowed { _ = NoteText.open(try XCTUnwrap(URL(string: text)), with: opener) }
+        XCTAssertEqual(opened, allowed)
+        opened = []
+        for text in ["fmp://$/Invoices?script=Delete", "x-custom-app://run", "file:///tmp/a.app", "ftp://example.com/a", "example.com"] {
+            _ = NoteText.open(try XCTUnwrap(URL(string: text)), with: opener)
+        }
+        XCTAssertEqual(opened, [])
+    }
+
     func testMatchPlaceInTheBand() throws {
         func place(_ search: String, _ note: String, _ width: CGFloat = 300) throws -> NoteLayout.Place {
             try XCTUnwrap(NoteLayout.place(of: XCTUnwrap(NoteText.matches(of: search, in: note).first), in: note, width: width, lines: 3))
