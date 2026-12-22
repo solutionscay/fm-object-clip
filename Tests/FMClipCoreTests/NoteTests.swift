@@ -310,6 +310,41 @@ final class NoteTests: XCTestCase {
         }
     }
 
+    private let malformed = ["https:///path", "http://?q=a", "http://:80/a", "http://example.com:0/a",
+                             "http://example.com:99999/a", "http://example.com:99999999999999999999/a"]
+
+    func testMalformedWebLinksAreNotLinks() {
+        func links(_ note: String) -> [String] { NoteText.attributed(note).runs.compactMap(\.link).map(\.absoluteString) }
+        for text in malformed { XCTAssertEqual(links("Open \(text) now"), [], text) }
+        for text in ["http://example.com:65535/a", "http://example.com:/a", "http://[::1]:80/a", "https://example.com?q=a"] {
+            XCTAssertEqual(links("Open \(text) now"), [text])
+        }
+    }
+
+    /// The action that the band puts in the environment, with a recorder in place of the workspace.
+    @MainActor func testLinkAction() throws {
+        var opened: [String] = [], accepted = true
+        let action = NoteText.linkAction { opened.append($0.absoluteString); return accepted }
+        func open(_ text: String) throws -> Bool? {
+            var result: Bool?
+            action(try XCTUnwrap(URL(string: text))) { result = $0 }
+            return result
+        }
+        let allowed = ["http://example.com/a", "HTTPS://example.com:8443/a", "MAILTO:help@example.com"]
+        for text in allowed { XCTAssertEqual(try open(text), true, text) }
+        XCTAssertEqual(opened, allowed, "each link opens one time")
+
+        opened = []
+        for text in ["fmp://$/Invoices?script=Delete", "x-custom-app://run", "file:///tmp/a.app", "ftp://example.com/a", "example.com"] + malformed {
+            XCTAssertEqual(try open(text), false, text)
+        }
+        XCTAssertEqual(opened, [], "a refused link does not get to the opener")
+
+        accepted = false
+        XCTAssertEqual(try open("https://example.com/a"), false)
+        XCTAssertEqual(opened, ["https://example.com/a"], "a failed open is not tried again")
+    }
+
     func testMatchPlaceInTheBand() throws {
         func place(_ search: String, _ note: String, _ width: CGFloat = 300) throws -> NoteLayout.Place {
             try XCTUnwrap(NoteLayout.place(of: XCTUnwrap(NoteText.matches(of: search, in: note).first), in: note, width: width, lines: 3))

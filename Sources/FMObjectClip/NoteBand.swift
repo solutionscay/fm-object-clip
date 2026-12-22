@@ -35,6 +35,7 @@ struct NoteBand: View {
             Image(systemName: "note.text")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .frame(width: 36, height: 17)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 noteText(NoteText.attributed(note, highlighting: ranges), expanded: expanded, match: ranges.first)
                     .background(alignment: .topLeading) { measures }
@@ -59,10 +60,8 @@ struct NoteBand: View {
         .onPreferenceChange(HeightKey.self) { heights = $0 }
         // A new search can match a hidden line: open the note again, also after Show less.
         .onChange(of: search) { _ in if opened == false { opened = nil } }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Note")
-        .accessibilityValue(note)
-        .accessibilityAction(named: "Edit Info…", model.startRename)
+        // Without an explicit action, a click on a link does nothing here.
+        .environment(\.openURL, NoteText.linkAction())
     }
 
     private var editButton: some View {
@@ -75,6 +74,7 @@ struct NoteBand: View {
         }
         .buttonStyle(.borderless)
         .help("Edit Info…")
+        .accessibilityLabel("Edit Info")
         .focused($pencilFocused)
         .opacity(hover || pencilFocused ? 1 : 0)
     }
@@ -83,7 +83,7 @@ struct NoteBand: View {
         if expanded && height(.full) > maxTextHeight {
             ScrollViewReader { proxy in
                 ScrollView {
-                    styled(Text(text))
+                    noteElement(text)
                         .background {
                             // A mark at the first match, to scroll to it. The width here is less than the width of the
                             // band when the scroll bar always shows.
@@ -102,8 +102,18 @@ struct NoteBand: View {
             }
             .frame(height: maxTextHeight)
         } else {
-            styled(Text(text)).lineLimit(expanded ? nil : Self.collapsedLines)
+            noteElement(text).lineLimit(expanded ? nil : Self.collapsedLines)
         }
+    }
+
+    /// Only the text: Show more and the pencil stay separate buttons. Not on the scroll view, which has no value.
+    private func noteElement(_ text: AttributedString) -> some View {
+        styled(Text(text))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Note")
+            .accessibilityValue(note)
+            .accessibilityAction(named: "Edit Info…", model.startRename)
+            .accessibilitySortPriority(1)
     }
 
     private func place(of match: Range<String.Index>?, width: CGFloat) -> NoteLayout.Place? {
@@ -172,13 +182,32 @@ enum NoteText {
         return result
     }
 
+    /// Not file: or an app scheme: a note can come from another person, in a backup.
+    /// A web link must have a host, and its port must be 1 to 65535 if it has one.
+    static func canOpen(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "mailto": return true
+        case "http", "https":
+            guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let text = parts.string,
+                  parts.host?.isEmpty == false else { return false }
+            // The text of the port, because `port` is nil for a number that is too large.
+            guard let port = parts.rangeOfPort.map({ text[$0] }), !port.isEmpty else { return true }
+            return (1...65535).contains(Int(port) ?? 0)
+        default: return false
+        }
+    }
+
+    /// Opens a link of the note in the default app for it. Tests give another opener.
+    static func linkAction(opener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) -> OpenURLAction {
+        OpenURLAction { url in canOpen(url) && opener(url) ? .handled : .discarded }
+    }
+
     static func attributed(_ note: String, highlighting ranges: [Range<String.Index>] = []) -> AttributedString {
         var result = AttributedString(note)
         let all = NSRange(note.startIndex..., in: note)
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         for match in detector?.matches(in: note, range: all) ?? [] {
-            // Not file: or an app scheme: a note can come from another person, in a backup.
-            guard let url = match.url, ["http", "https", "mailto"].contains(url.scheme?.lowercased()),
+            guard let url = match.url, canOpen(url),
                   let range = Range(match.range, in: result) else { continue }
             result[range].link = url
             result[range].foregroundColor = .accentColor
