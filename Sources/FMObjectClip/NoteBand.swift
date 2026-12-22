@@ -45,11 +45,6 @@ struct NoteBand: View {
                 }
             }
             .frame(maxWidth: 680, alignment: .leading)
-            // Not on the full band: the pencil keeps its own name.
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Note")
-            .accessibilityValue(note)
-            .accessibilityAction(named: "Edit Info…", model.startRename)
             Spacer(minLength: 0)
             // Always in the layout, so that the text and the code do not move when the pointer comes.
             editButton.frame(width: 22, height: 17)
@@ -66,7 +61,7 @@ struct NoteBand: View {
         // A new search can match a hidden line: open the note again, also after Show less.
         .onChange(of: search) { _ in if opened == false { opened = nil } }
         // Without an explicit action, a click on a link does nothing here.
-        .environment(\.openURL, OpenURLAction { NoteText.open($0) })
+        .environment(\.openURL, NoteText.linkAction())
     }
 
     private var editButton: some View {
@@ -88,7 +83,7 @@ struct NoteBand: View {
         if expanded && height(.full) > maxTextHeight {
             ScrollViewReader { proxy in
                 ScrollView {
-                    styled(Text(text))
+                    noteElement(text)
                         .background {
                             // A mark at the first match, to scroll to it. The width here is less than the width of the
                             // band when the scroll bar always shows.
@@ -107,8 +102,18 @@ struct NoteBand: View {
             }
             .frame(height: maxTextHeight)
         } else {
-            styled(Text(text)).lineLimit(expanded ? nil : Self.collapsedLines)
+            noteElement(text).lineLimit(expanded ? nil : Self.collapsedLines)
         }
+    }
+
+    /// Only the text: Show more and the pencil stay separate buttons. Not on the scroll view, which has no value.
+    private func noteElement(_ text: AttributedString) -> some View {
+        styled(Text(text))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Note")
+            .accessibilityValue(note)
+            .accessibilityAction(named: "Edit Info…", model.startRename)
+            .accessibilitySortPriority(1)
     }
 
     private func place(of match: Range<String.Index>?, width: CGFloat) -> NoteLayout.Place? {
@@ -178,12 +183,23 @@ enum NoteText {
     }
 
     /// Not file: or an app scheme: a note can come from another person, in a backup.
-    static func canOpen(_ url: URL) -> Bool { ["http", "https", "mailto"].contains(url.scheme?.lowercased()) }
+    /// A web link must have a host, and its port must be 1 to 65535 if it has one.
+    static func canOpen(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "mailto": return true
+        case "http", "https":
+            guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let text = parts.string,
+                  parts.host?.isEmpty == false else { return false }
+            // The text of the port, because `port` is nil for a number that is too large.
+            guard let port = parts.rangeOfPort.map({ text[$0] }), !port.isEmpty else { return true }
+            return (1...65535).contains(Int(port) ?? 0)
+        default: return false
+        }
+    }
 
     /// Opens a link of the note in the default app for it. Tests give another opener.
-    static func open(_ url: URL, with opener: (URL) -> Bool = { NSWorkspace.shared.open($0) }) -> OpenURLAction.Result {
-        guard canOpen(url), opener(url) else { return .discarded }
-        return .handled
+    static func linkAction(opener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) -> OpenURLAction {
+        OpenURLAction { url in canOpen(url) && opener(url) ? .handled : .discarded }
     }
 
     static func attributed(_ note: String, highlighting ranges: [Range<String.Index>] = []) -> AttributedString {
