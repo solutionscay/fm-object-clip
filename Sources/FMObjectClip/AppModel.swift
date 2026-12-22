@@ -209,8 +209,9 @@ final class AppModel: ObservableObject {
     /// True when the user turned on System Settings > Accessibility > Display > Reduce motion. Tests can set it.
     var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-    /// Runs a change of the list in a standard animation, so that rows slide out and in. With Reduce Motion the rows
-    /// only fade (see `rowTransition` in ContentView).
+    /// Runs a change of the list in a standard animation, so that the other rows move to their new places. The
+    /// rows that come or go have no transition (see `list` in ContentView). Only for actions of the user in this app:
+    /// a reload from disk has no animation (see `reloadFromDisk`).
     func animated(_ change: () -> Void) {
         withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.22), change)
     }
@@ -286,6 +287,7 @@ final class AppModel: ObservableObject {
 
     /// Reads the history again after a change on disk. The selection stays if its entry is still in the list.
     /// A folder that another process made starts expanded.
+    /// The list changes with all animations off: a write by another process must not start an animated layout (#50).
     @discardableResult
     func reloadFromDisk() -> Bool {
         guard let store else { return false }
@@ -299,11 +301,15 @@ final class AppModel: ObservableObject {
             undoManager?.removeAllActions()
             clearCaches()
         }
-        let newSettings = store.settings
-        if newSettings != settings { settings = newSettings }
-        guard store.entries != entries || store.folders != folders || store.archivedFolders != archivedFolders || store.pinnedFolders != pinnedFolders else { return true }
-        refresh()
-        expandNewFolders(since: before)
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            let newSettings = store.settings
+            if newSettings != settings { settings = newSettings }
+            guard store.entries != entries || store.folders != folders || store.archivedFolders != archivedFolders || store.pinnedFolders != pinnedFolders else { return }
+            refresh()
+            expandNewFolders(since: before)
+        }
         return true
     }
 
