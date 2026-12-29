@@ -22,13 +22,16 @@ public struct TreeRow: Identifiable, Equatable, Sendable {
 
     public let kind: Kind
 
-    public var id: String {
+    public let id: String
+
+    init(kind: Kind) {
+        self.kind = kind
         switch kind {
-        case .folder(let name, _, _): return "folder:" + name
-        case .pinned: return "section:pinned"
-        case .shortcut(let e): return "pin:" + e.id
-        case .noFolder: return "no-folder"
-        case .entry(let e, _): return e.entry.id
+        case .folder(let name, _, _): id = "folder:" + name
+        case .pinned: id = "section:pinned"
+        case .shortcut(let e): id = "pin:" + e.id
+        case .noFolder: id = "section:no-folder"
+        case .entry(let e, _): id = "entry:" + e.entry.id
         }
     }
 
@@ -87,7 +90,16 @@ public enum HistoryTree {
                             archivedFolders: Set<String> = [], showArchived: Bool = false,
                             pinnedFolders: Set<String> = [], pinnedExpanded: Bool = true,
                             matches: (HistoryEntry) -> Bool) -> [TreeRow] {
-        let inView = entries.filter { isArchived($0, archivedFolders: archivedFolders) == showArchived }
+        // Keep the first occurrence before numbering or building shortcuts, even for a malformed index.
+        var known = Set<String>()
+        let folders = folders.filter { known.insert($0).inserted }
+        var seen = Set<String>()
+        let inView = entries.filter {
+            seen.insert($0.id).inserted && isArchived($0, archivedFolders: archivedFolders) == showArchived
+        }
+        let groups = Dictionary(grouping: inView) { entry in
+            entry.folder.flatMap { known.contains($0) ? $0 : nil }
+        }
         var rows: [TreeRow] = []
         if !showArchived {
             let pins = inView.filter { $0.isPinned && (!active || matches($0)) }
@@ -102,7 +114,7 @@ public enum HistoryTree {
         let order = showArchived ? folders.filter { archivedFolders.contains($0) } + folders.filter { !archivedFolders.contains($0) }
                                  : FolderOrder.pinnedFirst(folders.filter { !archivedFolders.contains($0) }, pinned: pinnedFolders)
         for folder in order {
-            let inFolder = numbered(inView.filter { $0.folder == folder }, sortByName: true)
+            let inFolder = numbered(groups[folder] ?? [], sortByName: true)
             let shown = active ? inFolder.filter { matches($0.entry) } : inFolder
             if active && shown.isEmpty { continue }
             // In the archive view, a folder that is not archived shows only when it has archived entries.
@@ -111,8 +123,7 @@ public enum HistoryTree {
             rows.append(TreeRow(kind: .folder(name: folder, count: shown.count, expanded: open)))
             if open { rows += shown.map { TreeRow(kind: .entry($0, indented: true)) } }
         }
-        let known = Set(folders)
-        let loose = numbered(inView.filter { $0.folder == nil || !known.contains($0.folder!) }, sortByName: false)
+        let loose = numbered(groups[nil] ?? [], sortByName: false)
         let shownLoose = active ? loose.filter { matches($0.entry) } : loose
         if !shownLoose.isEmpty || (!active && !showArchived && !inView.isEmpty) {
             let open = active || noFolderExpanded

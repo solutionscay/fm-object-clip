@@ -74,7 +74,7 @@ final class FolderOrderTests: XCTestCase {
         let rows = HistoryTree.rows(entries: store.entries, folders: store.folders, expanded: ["C"], active: false) { _ in true }
         let c = store.entries.first { $0.folder == "C" }!.id
         let loose = store.entries.first { $0.folder == nil }!.id
-        XCTAssertEqual(rows.map(\.id), ["folder:C", c, "folder:A", "folder:B", "folder:D", "no-folder", loose])
+        XCTAssertEqual(rows.map(\.id), ["folder:C", "entry:" + c, "folder:A", "folder:B", "folder:D", "section:no-folder", "entry:" + loose])
     }
 
     // MARK: - Pure rules

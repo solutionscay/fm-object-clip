@@ -159,26 +159,26 @@ struct ContentView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
-                        switch row.kind {
-                        case .pinned(let count, let expanded):
-                            GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
-                                     first: true, pinnedSection: true)
-                                .transition(.identity)
-                        case .shortcut(let entry):
-                            entryRow(entry, number: nil, indented: true, rowID: row.id)
-                                .transition(.identity)
-                        case .folder(let name, let count, let expanded):
-                            GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
-                                     first: row.id == rows.first?.id)
-                                .transition(.identity)
-                        case .noFolder(let count, let expanded):
-                            GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
-                                     first: row.id == rows.first?.id)
-                                .transition(.identity)
-                        case .entry(let clip, let indented):
-                            entryRow(clip.entry, number: clip.number, indented: indented, rowID: row.id)
-                                .transition(.identity)
+                        // Give the lazy stack one fixed-size child per ID, independent of the switch branch.
+                        VStack(spacing: 0) {
+                            switch row.kind {
+                            case .pinned(let count, let expanded):
+                                GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
+                                         pinnedSection: true)
+                            case .shortcut(let entry):
+                                entryRow(entry, number: nil, indented: true)
+                            case .folder(let name, let count, let expanded):
+                                GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
+                                         showsSeparator: row.id != rows.first?.id)
+                            case .noFolder(let count, let expanded):
+                                GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
+                                         showsSeparator: row.id != rows.first?.id)
+                            case .entry(let clip, let indented):
+                                entryRow(clip.entry, number: clip.number, indented: indented)
+                            }
                         }
+                        .frame(height: sidebarRowHeight)
+                        .transition(.identity)
                     }
                 }
                 // A filter changes the visible rows immediately, even in an animated picker transaction.
@@ -207,9 +207,8 @@ struct ContentView: View {
         }
     }
 
-    private func entryRow(_ entry: HistoryEntry, number: Int?, indented: Bool, rowID: String) -> some View {
+    private func entryRow(_ entry: HistoryEntry, number: Int?, indented: Bool) -> some View {
         EntryRow(entry: entry, number: number, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
-            .id(rowID)
             // A drag of a selected row takes all the selected entries (one id on each line).
             .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
             .onTapGesture(count: 2) {
@@ -512,6 +511,8 @@ struct ListResizeHandle: View {
     }
 }
 
+private let sidebarRowHeight: CGFloat = 28
+
 /// One compact entry row: a small type badge, the name, and a short time on the right.
 /// An entry under a group row has an indent and a thin vertical guide line, so you can see the group it is in.
 struct EntryRow: View {
@@ -525,7 +526,7 @@ struct EntryRow: View {
     var copied = false
     @State private var hover = false
 
-    static let height: CGFloat = 26
+    static let height: CGFloat = sidebarRowHeight - 2
     static let guideX: CGFloat = 17
     static let indent: CGFloat = 30
 
@@ -535,7 +536,7 @@ struct EntryRow: View {
         } else {
             label
                 .onDrop(of: [.plainText, .text], delegate: ListRowDropDelegate(
-                    model: model, feedback: feedback, row: .clip(entry.id), middle: (Self.height + 2) / 2))
+                    model: model, feedback: feedback, row: .clip(entry.id), middle: sidebarRowHeight / 2))
                 .overlay {
                     InsertionLine(edge: feedback.target?.row == .clip(entry.id) ? feedback.target?.edge : nil)
                         .padding(.leading, (indented ? Self.indent : 0) + 8)
@@ -620,9 +621,8 @@ struct GroupRow: View {
         if !canToggle { return "Clear the filter or search to collapse folders" }
         return expanded ? "Click to collapse" : "Click to expand"
     }
-    /// The first row of the list has less space above it.
-    let first: Bool
     var pinnedSection = false
+    var showsSeparator = false
     @State private var hover = false
     @EnvironmentObject var feedback: ListDropFeedback
 
@@ -638,7 +638,6 @@ struct GroupRow: View {
     var body: some View {
         if pinnedSection {
             header
-                .padding(.bottom, 2)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     if canToggle { model.pinnedExpanded.toggle() }
@@ -678,11 +677,20 @@ struct GroupRow: View {
                 .background(Capsule().fill(Color.primary.opacity(0.06)))
         }
         .padding(.horizontal, 8)
-        .frame(height: 28)
+        .frame(height: sidebarRowHeight)
         .background(RowBackground(selected: !pinnedSection && (folder != nil ? model.selectedFolder == folder : model.selectedNoFolder),
                                   hover: hover, cornerRadius: 7))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
+        .overlay(alignment: .top) {
+            if showsSeparator {
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor))
+                    .frame(height: 1)
+                    .padding(.horizontal, 8)
+                    .allowsHitTesting(false)
+            }
+        }
         .accessibilityValue(isPinned ? "pinned" : "")
     }
 
@@ -702,8 +710,6 @@ struct GroupRow: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .modifier(FolderDragSource(folder: folder))
-        .padding(.top, first ? 0 : 10)
-        .padding(.bottom, 2)
         .contentShape(Rectangle())
         .onTapGesture {
             model.toggleGroup(folder)
@@ -723,7 +729,7 @@ struct GroupRow: View {
             Button("New Folder…") { model.startNewFolder() }
         }
         .onDrop(of: [.fmFolder, .plainText, .text], delegate: ListRowDropDelegate(
-            model: model, feedback: feedback, row: .header(folder), middle: (first ? 0 : 10) + 14))
+            model: model, feedback: feedback, row: .header(folder), middle: sidebarRowHeight / 2))
         .onDisappear { feedback.exit(.header(folder)) }
         .help(disclosureHelp)
     }
