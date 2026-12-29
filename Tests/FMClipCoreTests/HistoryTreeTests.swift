@@ -19,7 +19,7 @@ final class HistoryTreeTests: XCTestCase {
 
     func testCollapsedFoldersShowOnlyTheFolderRows() {
         let rows = HistoryTree.rows(entries: entries, folders: folders, expanded: [], active: false) { _ in true }
-        XCTAssertEqual(ids(rows), ["folder:Project A", "folder:Project B", "folder:Unused", "no-folder", "d", "e"])
+        XCTAssertEqual(ids(rows), ["folder:Project A", "folder:Project B", "folder:Unused", "section:no-folder", "entry:d", "entry:e"])
         XCTAssertEqual(rows[0].kind, .folder(name: "Project A", count: 2, expanded: false))
         XCTAssertEqual(rows[2].kind, .folder(name: "Unused", count: 0, expanded: false))  // empty folders show
         XCTAssertEqual(rows[3].kind, .noFolder(count: 2, expanded: true))  // "No Folder" is open by default
@@ -28,7 +28,7 @@ final class HistoryTreeTests: XCTestCase {
 
     func testExpandedFolderShowsItsEntriesIndented() {
         let rows = HistoryTree.rows(entries: entries, folders: folders, expanded: ["Project A"], active: false) { _ in true }
-        XCTAssertEqual(ids(rows), ["folder:Project A", "a", "b", "folder:Project B", "folder:Unused", "no-folder", "d", "e"])
+        XCTAssertEqual(ids(rows), ["folder:Project A", "entry:a", "entry:b", "folder:Project B", "folder:Unused", "section:no-folder", "entry:d", "entry:e"])
         XCTAssertEqual(rows[0].kind, .folder(name: "Project A", count: 2, expanded: true))
         XCTAssertEqual(rows[1].kind, .entry(NumberedEntry(entry: entries[0], number: 1), indented: true))
     }
@@ -36,7 +36,7 @@ final class HistoryTreeTests: XCTestCase {
     func testFilterShowsOnlyFoldersWithAMatchExpanded() {
         let fields = { (e: HistoryEntry) in e.cls == .XMFD }
         let rows = HistoryTree.rows(entries: entries, folders: folders, expanded: [], active: true, matches: fields)
-        XCTAssertEqual(ids(rows), ["folder:Project A", "b", "no-folder", "e"])  // Project B and Unused have no match
+        XCTAssertEqual(ids(rows), ["folder:Project A", "entry:b", "section:no-folder", "entry:e"])  // Project B and Unused have no match
         XCTAssertEqual(rows[0].kind, .folder(name: "Project A", count: 1, expanded: true))  // expanded, count of matches
     }
 
@@ -48,19 +48,19 @@ final class HistoryTreeTests: XCTestCase {
     func testEntryWithAnUnknownFolderShowsAtTheTopLevel() {
         let stray = [entry("x", .XMSS, folder: "Gone")]
         let rows = HistoryTree.rows(entries: stray, folders: [], expanded: [], active: false) { _ in true }
-        XCTAssertEqual(ids(rows), ["no-folder", "x"])
+        XCTAssertEqual(ids(rows), ["section:no-folder", "entry:x"])
     }
 
     func testNoFolderGroupCollapsed() {
         let rows = HistoryTree.rows(entries: entries, folders: folders, expanded: [], noFolderExpanded: false, active: false) { _ in true }
-        XCTAssertEqual(ids(rows), ["folder:Project A", "folder:Project B", "folder:Unused", "no-folder"])
+        XCTAssertEqual(ids(rows), ["folder:Project A", "folder:Project B", "folder:Unused", "section:no-folder"])
         XCTAssertEqual(rows[3].kind, .noFolder(count: 2, expanded: false))
     }
 
     func testNoFolderGroupOpensWhileFiltering() {
         let layout = { (e: HistoryEntry) in e.cls == .XML2 }
         let rows = HistoryTree.rows(entries: entries, folders: folders, expanded: [], noFolderExpanded: false, active: true, matches: layout)
-        XCTAssertEqual(ids(rows), ["no-folder", "d"])
+        XCTAssertEqual(ids(rows), ["section:no-folder", "entry:d"])
         XCTAssertEqual(rows[0].kind, .noFolder(count: 1, expanded: true))
     }
 
@@ -68,5 +68,19 @@ final class HistoryTreeTests: XCTestCase {
         let inFolders = Array(entries.prefix(3))
         let rows = HistoryTree.rows(entries: inFolders, folders: folders, expanded: [], active: false) { _ in true }
         XCTAssertEqual(rows.last?.kind, .noFolder(count: 0, expanded: true))
+    }
+
+    func testRowIDsAreUniqueAcrossKindsAndDuplicateRecords() {
+        var pin = entry("x", .XMSS, folder: "no-folder")
+        pin.pinned = true
+        let collisions = ["no-folder", "section:pinned", "folder:no-folder", "pin:x", "entry:x"]
+        let input = [pin, pin] + collisions.map { entry($0, .XMSS) }
+        let rows = HistoryTree.rows(entries: input, folders: ["no-folder", "no-folder"],
+                                    expanded: ["no-folder"], active: false) { _ in true }
+        XCTAssertEqual(Set(ids(rows)).count, rows.count)
+        XCTAssertEqual(rows.map(\.kind).prefix(3), [.pinned(count: 1, expanded: true), .shortcut(pin),
+                                                   .folder(name: "no-folder", count: 1, expanded: true)])
+        XCTAssertEqual(rows.compactMap(\.entry).map(\.id), [pin.id, pin.id] + collisions)
+        XCTAssertEqual(rows.count, collisions.count + 5)
     }
 }

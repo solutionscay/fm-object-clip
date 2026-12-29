@@ -116,7 +116,7 @@ final class PinTests: XCTestCase {
         var clip = try add("Script", folder: "Work").withID("pinned")
         clip.pinned = true
         let rows = HistoryTree.rows(entries: [clip], folders: ["Work"], expanded: ["Work"], active: false) { _ in true }
-        XCTAssertEqual(rows.prefix(4).map(\.id), ["section:pinned", "pin:pinned", "folder:Work", "pinned"])
+        XCTAssertEqual(rows.prefix(4).map(\.id), ["section:pinned", "pin:pinned", "folder:Work", "entry:pinned"])
     }
 
     func testBackupMergeAndReplace() throws {
@@ -152,7 +152,7 @@ final class PinTests: XCTestCase {
         XCTAssertEqual(model.selectedEntries.count, 3)
         model.pinnedExpanded = false
         model.search = "Report 2"
-        XCTAssertEqual(model.rows.map(\.id), ["section:pinned", "pin:" + two.id, "folder:B", two.id])
+        XCTAssertEqual(model.rows.map(\.id), ["section:pinned", "pin:" + two.id, "folder:B", "entry:" + two.id])
         model.search = "Other"
         XCTAssertFalse(model.rows.map(\.id).contains("section:pinned"))
         model.search = ""

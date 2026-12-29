@@ -95,4 +95,45 @@ final class ListStabilityTests: XCTestCase {
             XCTAssertEqual(model.entries.count, 30)
         }
     }
+
+    func testScrollLargeLibrary() throws {
+        let store = try HistoryStore(folder: folder)
+        let suffix = String(repeating: " long title", count: 12)
+        store.folders = (0..<64).map { "Folder \($0)" + suffix }
+        store.pinnedFolders = Array(store.folders.prefix(5))
+        store.entries = (0..<2048).map { i in
+            HistoryEntry(id: "clip-\(i)", cls: .XMSS, time: "T", title: "Step", sha256: "\(i)", source: "clipboard",
+                         note: i % 3 == 0 ? "Note\n" + suffix : nil, name: "Clip \(i)" + suffix,
+                         folder: store.folders[i % 64], pinned: i % 31 == 0)
+        }
+        let previous = UserDefaults.standard.object(forKey: "expandedFolders")
+        defer { UserDefaults.standard.set(previous, forKey: "expandedFolders") }
+        let model = AppModel(store: store, watch: false)
+        model.expandedFolders = Set(store.folders)
+        host(ContentView().environmentObject(model).environmentObject(AppUpdater()))
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            if let scroll = view as? NSScrollView { return [scroll] }
+            return view.subviews.flatMap(scrollViews)
+        }
+        let scroll = try XCTUnwrap(scrollViews(try XCTUnwrap(window?.contentView)).first {
+            ($0.documentView?.frame.height ?? 0) > 40000
+        })
+        let clip = scroll.contentView
+        let document = try XCTUnwrap(scroll.documentView)
+        let height = document.frame.height
+        let end = height - clip.bounds.height
+        for i in Array(0...40) + Array((0..<40).reversed()) {
+            let y = end * CGFloat(i) / 40
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            settle()
+            XCTAssertEqual(document.frame.height, height, accuracy: 1)
+            XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+        }
+
+        // Focus still scrolls to the ForEach ID of an offscreen, unpinned clip.
+        model.selection = "clip-2047"
+        settle()
+        XCTAssertGreaterThan(clip.bounds.minY, end * 0.95)
+    }
 }

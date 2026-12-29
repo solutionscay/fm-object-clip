@@ -198,7 +198,7 @@ final class ArchiveTests: XCTestCase {
                        entry("d"), entry("e", archived: true)]
         let rows = HistoryTree.rows(entries: entries, folders: ["A", "Old", "Empty"], expanded: ["A", "Old"],
                                     active: false, archivedFolders: ["Old"], showArchived: false) { _ in true }
-        XCTAssertEqual(rows.map(\.id), ["folder:A", "a", "folder:Empty", "no-folder", "d"])
+        XCTAssertEqual(rows.map(\.id), ["folder:A", "entry:a", "folder:Empty", "section:no-folder", "entry:d"])
         XCTAssertEqual(rows[0].kind, .folder(name: "A", count: 1, expanded: true))
     }
 
@@ -208,7 +208,7 @@ final class ArchiveTests: XCTestCase {
         let rows = HistoryTree.rows(entries: entries, folders: ["A", "B", "Old", "Old empty"], expanded: ["A", "Old"],
                                     active: false, archivedFolders: ["Old", "Old empty"], showArchived: true) { _ in true }
         // The archived folders first (also empty), then the active folders with archived entries, then no folder.
-        XCTAssertEqual(rows.map(\.id), ["folder:Old", "c", "folder:Old empty", "folder:A", "b", "no-folder", "e"])
+        XCTAssertEqual(rows.map(\.id), ["folder:Old", "entry:c", "folder:Old empty", "folder:A", "entry:b", "section:no-folder", "entry:e"])
     }
 
     // MARK: - Backup
