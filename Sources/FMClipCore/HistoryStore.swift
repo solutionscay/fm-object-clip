@@ -380,9 +380,13 @@ public final class HistoryStore {
     private func trimIndices(keep: Set<String>) -> [Int] {
         let excess = uncategorizedCount - limit
         guard excess > 0 else { return [] }
+        // Duplicate records share a payload. Trimming one would delete the XML of the other.
+        var seen = Set<String>()
+        var protected = keep
+        for entry in entries where !seen.insert(entry.id).inserted { protected.insert(entry.id) }
         return Array(entries.indices.reversed().lazy.filter { i in
             let entry = self.entries[i]
-            return entry.folder == nil && !entry.isArchivedEntry && !entry.isPinned && !keep.contains(entry.id)
+            return entry.folder == nil && !entry.isArchivedEntry && !entry.isPinned && !protected.contains(entry.id)
         }.prefix(excess))
     }
 
@@ -399,7 +403,10 @@ public final class HistoryStore {
     /// Only active, unpinned entries in no folder count toward the limit.
     /// Archived entries do not count, and the store never deletes them.
     public var uncategorizedCount: Int {
-        entries.reduce(0) { $0 + ($1.folder == nil && !$1.isArchivedEntry && !$1.isPinned ? 1 : 0) }
+        firstEntryIndices.reduce(0) { count, i in
+            let entry = entries[i]
+            return count + (entry.folder == nil && !entry.isArchivedEntry && !entry.isPinned ? 1 : 0)
+        }
     }
 
     /// Gives the entry a name. An empty name removes the name, and the entry shows its automatic title again.
@@ -496,13 +503,19 @@ public final class HistoryStore {
         try withLock { try moveUnlocked(ids: ids, to: folder, captureUndo: true).undo }
     }
 
+    // The sidebar shows only the first record for each ID. Keep later records intact on drop and undo.
+    private var firstEntryIndices: [Int] {
+        var seen = Set<String>()
+        return entries.indices.filter { seen.insert(entries[$0].id).inserted }
+    }
+
     private func moveUnlocked(ids: [String], to folder: String?, captureUndo: Bool) throws
         -> (moved: [HistoryEntry], undo: PlacementUndo) {
         let target = try Self.cleanName(folder).map(makeFolderUnlocked)
         let wanted = Set(ids)
         var undo = PlacementUndo()
         var moved: [HistoryEntry] = []
-        for i in entries.indices where wanted.contains(entries[i].id) {
+        for i in firstEntryIndices where wanted.contains(entries[i].id) {
             if captureUndo, entries[i].folder != target { undo.previous[entries[i].id] = Placement(entries[i]) }
             entries[i].folder = target
             moved.append(entries[i])
@@ -558,7 +571,7 @@ public final class HistoryStore {
                     if pins.isEmpty && !written.isEmpty { try savePlacement(&inverse, keep: []) }
                     return pins.isEmpty ? inverse : pins
                 }
-                for i in entries.indices {
+                for i in firstEntryIndices {
                     let entry = entries[i]
                     guard let state = undo.previous[entry.id], Placement(entry) != state else { continue }
                     inverse.previous[entry.id] = Placement(entry)
@@ -582,22 +595,23 @@ public final class HistoryStore {
         try withLock {
             var undo = PlacementUndo()
             guard !ids.contains(anchorID), let anchor = entry(id: anchorID) else { return undo }
-            let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+            let indices = firstEntryIndices
+            var indexByID: [String: Int] = [:]
+            for i in indices { indexByID[entries[i].id] = i }
             var dragged = Set<String>()
-            let moving = ids.filter { byID[$0] != nil && dragged.insert($0).inserted }
+            let moving = ids.filter { indexByID[$0] != nil && dragged.insert($0).inserted }
             guard !moving.isEmpty else { return undo }
             let archived = Set(archivedFolders)
             let archiveView = HistoryTree.isArchived(anchor, archivedFolders: archived)
-            let group = entries.filter {
+            let group = indices.map { entries[$0] }.filter {
                 $0.folder == anchor.folder && HistoryTree.isArchived($0, archivedFolders: archived) == archiveView
             }
             var order = HistoryTree.ordered(group, sortByName: anchor.folder != nil)
                 .map(\.id).filter { !dragged.contains($0) }
             guard let target = order.firstIndex(of: anchorID) else { return undo }
             order.insert(contentsOf: moving, at: target + (after ? 1 : 0))
-            let positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
-            for i in entries.indices {
-                guard let position = positions[entries[i].id] else { continue }
+            for (position, id) in order.enumerated() {
+                guard let i = indexByID[id] else { continue }
                 guard entries[i].folder != anchor.folder || entries[i].position != position else { continue }
                 undo.previous[entries[i].id] = Placement(entries[i])
                 entries[i].folder = anchor.folder

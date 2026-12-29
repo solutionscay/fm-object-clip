@@ -37,7 +37,7 @@ struct FolderDragSource: ViewModifier {
     }
 }
 
-/// A header accepts a clip anywhere in its hit area (including its top padding).
+/// A header accepts a clip anywhere in its 28-point hit area.
 /// Only a drop within a clip row places clips relative to that clip.
 enum DropRow: Equatable {
     case clip(String)

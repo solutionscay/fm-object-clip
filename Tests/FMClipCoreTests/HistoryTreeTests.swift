@@ -70,6 +70,36 @@ final class HistoryTreeTests: XCTestCase {
         XCTAssertEqual(rows.last?.kind, .noFolder(count: 0, expanded: true))
     }
 
+    func testFirstRecordControlsArchiveSearchPinsAndNumbering() {
+        var first = entry("shared", .XMSS, folder: "A")
+        first.title = "Original"
+        first.pinned = true
+        var later = entry("shared", .XMSS, folder: "B")
+        later.title = "Needle"
+        later.archived = true
+        let peer = entry("peer", .XMSS, folder: "A")
+        let input = [first, later, peer]
+        let groups = ["A", "B", "A"]
+        func rows(archived: Bool, search: String = "") -> [TreeRow.Kind] {
+            HistoryTree.rows(entries: input, folders: groups, expanded: Set(groups), active: !search.isEmpty,
+                             showArchived: archived) { $0.matchesSearch(search) }.map(\.kind)
+        }
+        let second = TreeRow.Kind.entry(NumberedEntry(entry: peer, number: 2), indented: true)
+        XCTAssertEqual(rows(archived: false), [
+            .pinned(count: 1, expanded: true), .shortcut(first),
+            .folder(name: "A", count: 2, expanded: true),
+            .entry(NumberedEntry(entry: first, number: 1), indented: true), second,
+            .folder(name: "B", count: 0, expanded: true), .noFolder(count: 0, expanded: true)
+        ])
+        XCTAssertTrue(rows(archived: true).isEmpty)
+        for archived in [false, true] {
+            XCTAssertTrue(rows(archived: archived, search: "Needle").isEmpty)
+        }
+        XCTAssertEqual(rows(archived: false, search: "peer"), [.folder(name: "A", count: 1, expanded: true), second])
+        XCTAssertEqual(input, [first, later, peer])
+        XCTAssertEqual(groups, ["A", "B", "A"])
+    }
+
     func testRowIDsAreUniqueAcrossKindsAndDuplicateRecords() {
         var pin = entry("x", .XMSS, folder: "no-folder")
         pin.pinned = true

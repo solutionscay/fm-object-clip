@@ -71,6 +71,49 @@ final class EntryOrderTests: XCTestCase {
         XCTAssertEqual(rows.map(\.sortHint), [1, 2, 3, 4, 5])
     }
 
+    func testPlacementChangesOnlyFirstRecordsAndPreservesDuplicatesOnDisk() throws {
+        let store = try HistoryStore(folder: folder)
+        let anchor = try store.add(Data("<Step name=\"A\"/>".utf8), cls: .XMSS, folder: "F")
+        let moving = try store.add(Data("<Step name=\"B\"/>".utf8), cls: .XMSS, folder: "G")
+        var laterAnchor = anchor, laterMoving = moving
+        laterAnchor.name = "Other anchor"
+        laterMoving.position = 7
+        let original = store.entries + [laterAnchor, laterMoving]
+        let index = folder.appendingPathComponent("index.json")
+        try JSONEncoder().encode(original).write(to: index)
+        try store.reload()
+
+        let undo = try store.place(ids: [moving.id, moving.id], relativeTo: anchor.id, after: false)
+        try store.reload()
+        XCTAssertEqual(store.entry(id: moving.id)?.folder, "F")
+        XCTAssertEqual(store.entry(id: moving.id)?.position, 0)
+        XCTAssertEqual(store.entry(id: anchor.id)?.position, 1)
+        XCTAssertEqual(Array(store.entries.suffix(2)), [laterAnchor, laterMoving])
+        _ = try store.restorePlacement(undo, keeping: [])
+        try store.reload()
+        XCTAssertEqual(store.entries, original)
+        _ = try store.moveWithUndo(ids: [moving.id], to: "F")
+        try store.reload()
+        XCTAssertEqual(store.entries.last, laterMoving)
+        XCTAssertEqual(store.entries.count, original.count)
+    }
+
+    func testPlacementTrimPreservesSharedPayload() throws {
+        let store = try HistoryStore(folder: folder, limit: 1)
+        let xml = Samples.data(for: .XMSS)
+        let anchor = try store.add(xml, cls: .XMSS)
+        let moving = try store.add(Data("<Step name=\"B\"/>".utf8), cls: .XMSS, folder: "G")
+        let index = folder.appendingPathComponent("index.json")
+        try JSONEncoder().encode(store.entries + [anchor]).write(to: index)
+        try store.reload()
+        XCTAssertEqual(store.uncategorizedCount, 1)
+        try store.place(ids: [moving.id], relativeTo: anchor.id, after: true)
+        try store.reload()
+        XCTAssertEqual(store.entries.last, anchor)
+        XCTAssertEqual(store.entries.count, 3)
+        XCTAssertEqual(try store.data(for: anchor), xml)
+    }
+
     func testLegacyIndexAndZeroBasedDragPosition() throws {
         let store = try HistoryStore(folder: folder)
         let entry = try store.add(Samples.data(for: .XMSS), cls: .XMSS)

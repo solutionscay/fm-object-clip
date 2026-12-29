@@ -168,9 +168,11 @@ struct ContentView: View {
                             case .shortcut(let entry):
                                 entryRow(entry, number: nil, indented: true)
                             case .folder(let name, let count, let expanded):
-                                GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering)
+                                GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
+                                         showsSeparator: row.id != rows.first?.id)
                             case .noFolder(let count, let expanded):
-                                GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering)
+                                GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
+                                         showsSeparator: row.id != rows.first?.id)
                             case .entry(let clip, let indented):
                                 entryRow(clip.entry, number: clip.number, indented: indented)
                             }
@@ -620,6 +622,7 @@ struct GroupRow: View {
         return expanded ? "Click to collapse" : "Click to expand"
     }
     var pinnedSection = false
+    var showsSeparator = false
     @State private var hover = false
     @EnvironmentObject var feedback: ListDropFeedback
 
@@ -679,6 +682,15 @@ struct GroupRow: View {
                                   hover: hover, cornerRadius: 7))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
+        .overlay(alignment: .top) {
+            if showsSeparator {
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor))
+                    .frame(height: 1)
+                    .padding(.horizontal, 8)
+                    .allowsHitTesting(false)
+            }
+        }
         .accessibilityValue(isPinned ? "pinned" : "")
     }
 
