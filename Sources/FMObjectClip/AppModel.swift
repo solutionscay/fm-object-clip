@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import FMClipCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -7,7 +8,7 @@ import UniformTypeIdentifiers
 final class AppModel: ObservableObject {
     @Published private(set) var entries: [HistoryEntry] = [] { didSet { invalidateList() } }
     @Published private(set) var folders: [String] = [] { didSet { invalidateList() } }
-    /// The archived folders (a subset of `folders`).
+    /// The pinned folders (a subset of `folders`).
     @Published private(set) var pinnedFolders: [String] = [] { didSet { invalidateList() } }
     @Published var pinnedExpanded: Bool {
         didSet {
@@ -16,6 +17,7 @@ final class AppModel: ObservableObject {
             dropHiddenSelection()
         }
     }
+    /// The archived folders (a subset of `folders`).
     @Published private(set) var archivedFolders: [String] = [] { didSet { invalidateList() } }
     /// False: the list shows the active folders and entries. True (View > Show Archived): the list shows only the
     /// archived folders and entries. Each entry shows in one of the two views.
@@ -264,6 +266,10 @@ final class AppModel: ObservableObject {
         recentFolders = defaults.stringArray(forKey: Self.recentFoldersKey) ?? []
         expandedFolders = Set(UserDefaults.standard.stringArray(forKey: Self.expandedKey) ?? [])
         noFolderExpanded = !UserDefaults.standard.bool(forKey: Self.noFolderCollapsedKey)
+        // The model has the observer, not the list: the menu bar reads the rows also when no list is on screen.
+        localeObserver = NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.localeDidChange() }
         do {
             if store == nil { historyOverride = Self.historyFolderOverride }
             let store = try store ?? HistoryStore(folder: Self.appHistoryFolder)
@@ -291,6 +297,19 @@ final class AppModel: ObservableObject {
     }
 
     private var folderWatcher: HistoryFolderWatcher?
+    private var localeObserver: AnyCancellable?
+
+    /// The order by name and the search use the current locale, so the rows can change with no change of the history.
+    /// No animation, as for a write by another process (#50).
+    private func localeDidChange() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            objectWillChange.send()
+            invalidateList()
+            dropHiddenSelection()
+        }
+    }
 
     /// Reads the history again after a change on disk. The selection stays if its entry is still in the list.
     /// A folder that another process made starts expanded.
@@ -376,7 +395,8 @@ final class AppModel: ObservableObject {
         return list
     }
 
-    /// Each property that `rows` reads calls this in its `didSet`, before anything there reads the rows.
+    /// Each property that `rows` reads calls this in its `didSet`, before anything there reads the rows. The current
+    /// locale is an input too (see `localeDidChange`).
     private func invalidateList() {
         cachedList = nil
         listVersion += 1

@@ -72,11 +72,13 @@ struct SidebarList: View, Equatable {
 
     var body: some View {
         let rows = model.rows
+        // The row closure must capture the value itself: a change of the @State alone does not make the rows again.
+        let times = timeVersion
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(rows) { row in
                     // Give the lazy stack one fixed-size child per ID, independent of the switch branch.
-                    VStack(spacing: 0) { content(row, first: row.id == rows.first?.id) }
+                    VStack(spacing: 0) { content(row, first: row.id == rows.first?.id, timeVersion: times) }
                         .frame(height: Self.rowHeight)
                         .transition(.identity)
                 }
@@ -93,15 +95,15 @@ struct SidebarList: View, Equatable {
         .onChange(of: rows) { _ in feedback.clear() }
         .onChange(of: state.selection.focus) { id in
             // Not ScrollViewProxy.scrollTo: it makes each row above the target to find its place.
-            if let id, let index = model.firstRowIndex(ofEntry: id) {
-                revealer.reveal(top: Self.inset + Self.rowTop(index), height: Self.rowHeight)
+            if let id {
+                revealer.reveal(id) { [weak model] in model?.firstRowIndex(ofEntry: $0) }
+            } else {
+                revealer.cancel()
             }
         }
-        .onReceive(Self.scrollerChanges) { _ in revealer.updateScrollerRoom() }
-        .onReceive(Self.timeChanges) { _ in
-            ShortTime.resetFormatters()
-            timeVersion += 1
-        }
+        .onAppear { ShortTime.resetFormatters() }
+        // ShortTime makes new formatters by itself. The rows on screen must show their times again.
+        .onReceive(Self.timeChanges) { _ in timeVersion += 1 }
         .overlay {
             if rows.isEmpty {
                 Text(state.showArchived
@@ -116,17 +118,12 @@ struct SidebarList: View, Equatable {
         }
     }
 
-    /// The user connected a mouse, or changed "Show scroll bars" in System Settings.
-    private static let scrollerChanges = NotificationCenter.default
-        .publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)
-        .receive(on: DispatchQueue.main)
-
     private static let timeChanges = NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
         .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange),
                NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification))
         .receive(on: DispatchQueue.main)
 
-    @ViewBuilder private func content(_ row: TreeRow, first: Bool) -> some View {
+    @ViewBuilder private func content(_ row: TreeRow, first: Bool, timeVersion: Int) -> some View {
         #if DEBUG
         let _ = (SidebarCounts.rowBuilds += 1)
         #endif
@@ -135,7 +132,7 @@ struct SidebarList: View, Equatable {
             GroupRow(model: model, feedback: feedback, folder: nil, count: count, expanded: expanded,
                      filtering: state.filtering, pinnedSection: true).equatable()
         case .shortcut(let entry):
-            entryRow(entry, number: nil, indented: true)
+            entryRow(entry, number: nil, indented: true, timeVersion: timeVersion)
         case .folder(let name, let count, let expanded):
             GroupRow(model: model, feedback: feedback, folder: name, count: count, expanded: expanded,
                      filtering: state.filtering, showsSeparator: !first, selected: state.selectedFolder == name,
@@ -146,11 +143,11 @@ struct SidebarList: View, Equatable {
                      filtering: state.filtering, showsSeparator: !first, selected: state.selectedNoFolder,
                      archiveView: state.showArchived, uncategorized: state.uncategorized).equatable()
         case .entry(let clip, let indented):
-            entryRow(clip.entry, number: clip.number, indented: indented)
+            entryRow(clip.entry, number: clip.number, indented: indented, timeVersion: timeVersion)
         }
     }
 
-    private func entryRow(_ entry: HistoryEntry, number: Int?, indented: Bool) -> some View {
+    private func entryRow(_ entry: HistoryEntry, number: Int?, indented: Bool, timeVersion: Int) -> some View {
         EntryRow(model: model, feedback: feedback, entry: entry, number: number,
                  selected: state.selection.ids.contains(entry.id), indented: indented,
                  copied: state.copiedID == entry.id, noteMatched: entry.matchesNote(state.search),
@@ -190,40 +187,49 @@ struct DropIndicator: View {
 
 // MARK: - Scroll to a row
 
-/// Scrolls the list the least that shows a row. The rows have a fixed height, so the place of a row is known and no
-/// row above it must be made first.
+/// Scrolls the list the least that shows the row of an entry. The rows have a fixed height, so the place of a row is
+/// known and no row above it must be made first.
 final class RowRevealer {
-    fileprivate weak var anchor: RevealAnchorView?
-    private var pending: NSRect?
+    weak var anchor: RevealAnchorView?
+    /// The entry, not its place: the rows can change before the scroll.
+    private var pending: HistoryEntry.ID?
+    /// The place of the row of an entry now, or nil if the list does not show it.
+    private var index: (HistoryEntry.ID) -> Int? = { _ in nil }
 
-    func reveal(top: CGFloat, height: CGFloat) {
-        pending = NSRect(x: 0, y: top, width: 1, height: height)
-        scrollIfReady()
+    /// New rows, the archive banner or a new window size can come in the same change as the new focus. Then the layout
+    /// is not ready here. So scroll now, and look one time more after the layout.
+    func reveal(_ id: HistoryEntry.ID, index: @escaping (HistoryEntry.ID) -> Int?) {
+        pending = id
+        self.index = index
+        scroll()
+        scrollAfterLayout()
     }
 
-    /// SwiftUI reads the width of an always visible scroller only when the clip view tells a change of its bounds. The
-    /// first layout is before that, and the scroller covers the times of the rows until the first scroll. So tell it
-    /// one time when the list appears, and when the setting of the scroll bars changes. Nothing moves.
-    func updateScrollerRoom() {
+    func cancel() { pending = nil }
+
+    /// The content has a new height, or the anchor is in a window now.
+    fileprivate func scrollAfterLayout() {
+        guard pending != nil else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let clip = self?.anchor?.enclosingScrollView?.contentView else { return }
-            NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
+            guard let self, self.scroll() else { return }
+            self.pending = nil
         }
     }
 
-    /// New rows can come in the same change as the new focus. Then the content is too short until the next layout.
-    fileprivate func contentDidResize() {
-        guard pending != nil else { return }
-        DispatchQueue.main.async { [weak self] in self?.scrollIfReady() }
-    }
-
-    private func scrollIfReady() {
-        guard let row = pending, let anchor, anchor.enclosingScrollView != nil,
-              row.maxY <= anchor.bounds.maxY + 0.5 else { return }
-        pending = nil
+    /// False if the content is too short for the row until the next layout.
+    @discardableResult
+    private func scroll() -> Bool {
+        guard let pending else { return false }
+        guard let index = index(pending) else {
+            cancel()
+            return false
+        }
+        let row = NSRect(x: 0, y: SidebarList.inset + SidebarList.rowTop(index), width: 1, height: SidebarList.rowHeight)
+        guard let anchor, anchor.enclosingScrollView != nil, row.maxY <= anchor.bounds.maxY + 0.5 else { return false }
         // AppKit scrolls the least that is necessary, and not at all for a visible row. The toolbar, the archive banner
         // and the footer note are content insets of the scroll view, and AppKit keeps the row clear of them.
         anchor.scrollToVisible(row)
+        return true
     }
 }
 
@@ -234,12 +240,12 @@ final class RevealAnchorView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil { revealer?.updateScrollerRoom() }
+        if window != nil { revealer?.scrollAfterLayout() }
     }
 
     override func setFrameSize(_ size: NSSize) {
         super.setFrameSize(size)
-        revealer?.contentDidResize()
+        revealer?.scrollAfterLayout()
     }
 }
 

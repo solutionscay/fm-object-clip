@@ -58,4 +58,18 @@ final class ShortTimeTests: XCTestCase {
         XCTAssertEqual(text(calendar, "en_GB", now: at.addingTimeInterval(3 * 86400)), "20 Nov")
         XCTAssertEqual(text(calendar, "en_GB", now: at.addingTimeInterval(400 * 86400)), "20 Nov 2026")
     }
+
+    /// The 24-hour clock can change with the same locale. Then only the notification tells it, and no list is on
+    /// screen here. A formatter that comes from the store after each one is a new formatter.
+    func testARegionChangeWithTheSameLocaleMakesNewFormatters() {
+        _ = format(date(2026, 11, 20, 15, 0))
+        for name in [NSLocale.currentLocaleDidChangeNotification, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged] {
+            let before = ShortTime.formatterSets
+            _ = format(date(2026, 11, 20, 15, 0))
+            XCTAssertEqual(ShortTime.formatterSets, before, "the set stays between calls")
+            NotificationCenter.default.post(name: name, object: nil)
+            _ = format(date(2026, 11, 20, 15, 0))
+            XCTAssertEqual(ShortTime.formatterSets, before + 1, name.rawValue)
+        }
+    }
 }

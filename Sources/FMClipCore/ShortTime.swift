@@ -37,6 +37,8 @@ public enum ShortTime {
 
         private static let lock = NSLock()
         private static var last: Formatters?
+        /// How many sets were made, for the tests.
+        static var made = 0
 
         static func reset() {
             lock.lock()
@@ -44,18 +46,29 @@ public enum ShortTime {
             last = nil
         }
 
+        /// It lives as long as the process, so the reset does not need a list on screen. No queue: the reset is done
+        /// before the post returns, and each view that shows its times again after it gets new formatters.
+        private static let observers: [NSObjectProtocol] =
+            [NSLocale.currentLocaleDidChangeNotification, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged].map {
+                NotificationCenter.default.addObserver(forName: $0, object: nil, queue: nil) { _ in reset() }
+            }
+
         static func shared(calendar: Calendar, locale: Locale) -> Formatters {
+            _ = observers
             lock.lock()
             defer { lock.unlock() }
             if let last, last.calendar == calendar, last.locale == locale { return last }
             let new = Formatters(calendar: calendar, locale: locale)
             last = new
+            made += 1
             return new
         }
     }
 
-    /// Makes new formatters at the next time. Call it when the user changes the region settings: the 24-hour clock can
-    /// change without a new locale.
+    static var formatterSets: Int { Formatters.made }
+
+    /// Makes new formatters at the next time. A change of the region settings, the time zone or the day does this too:
+    /// the 24-hour clock can change without a new locale.
     public static func resetFormatters() { Formatters.reset() }
 
     private static func parser(_ options: ISO8601DateFormatter.Options) -> ISO8601DateFormatter {
