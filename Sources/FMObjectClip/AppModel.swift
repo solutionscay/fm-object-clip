@@ -5,22 +5,24 @@ import UniformTypeIdentifiers
 
 /// The state of the main window. All calls come on the main thread (the watcher timer runs on the main run loop).
 final class AppModel: ObservableObject {
-    @Published private(set) var entries: [HistoryEntry] = []
-    @Published private(set) var folders: [String] = []
+    @Published private(set) var entries: [HistoryEntry] = [] { didSet { invalidateList() } }
+    @Published private(set) var folders: [String] = [] { didSet { invalidateList() } }
     /// The archived folders (a subset of `folders`).
-    @Published private(set) var pinnedFolders: [String] = []
+    @Published private(set) var pinnedFolders: [String] = [] { didSet { invalidateList() } }
     @Published var pinnedExpanded: Bool {
         didSet {
+            invalidateList()
             defaults.set(!pinnedExpanded, forKey: "pinnedCollapsed")
             dropHiddenSelection()
         }
     }
-    @Published private(set) var archivedFolders: [String] = []
+    @Published private(set) var archivedFolders: [String] = [] { didSet { invalidateList() } }
     /// False: the list shows the active folders and entries. True (View > Show Archived): the list shows only the
     /// archived folders and entries. Each entry shows in one of the two views.
     @Published var showArchived = false {
         didSet {
             guard showArchived != oldValue else { return }
+            invalidateList()
             selectedFolder = nil
             selectedNoFolder = false
             dropHiddenSelection()
@@ -32,6 +34,7 @@ final class AppModel: ObservableObject {
     /// The folders that show their entries. The app keeps this set between launches.
     @Published var expandedFolders: Set<String> {
         didSet {
+            invalidateList()
             UserDefaults.standard.set(Array(expandedFolders).sorted(), forKey: Self.expandedKey)
             dropHiddenSelection()
         }
@@ -42,8 +45,8 @@ final class AppModel: ObservableObject {
     @Published var selectedNoFolder = false
     /// Toolbar and View menu order. Scripts includes both whole scripts and script steps.
     static let filters: [FMClass?] = [nil, .XMSC, .XMTB, .XMFD, .XML2]
-    @Published var filter: FMClass? { didSet { dropHiddenSelection() } }
-    @Published var search = "" { didSet { dropHiddenSelection() } }
+    @Published var filter: FMClass? { didSet { invalidateList(); dropHiddenSelection() } }
+    @Published var search = "" { didSet { invalidateList(); dropHiddenSelection() } }
     /// The selected entries (one or more). An entry selection clears the folder selection, so that only entry rows show
     /// as selected.
     @Published private(set) var listSelection = ListSelection() {
@@ -63,10 +66,13 @@ final class AppModel: ObservableObject {
     }
 
     /// The ids of the visible entries, in the order of the tree.
-    var visibleIDs: [HistoryEntry.ID] { filtered.map(\.id) }
+    var visibleIDs: [HistoryEntry.ID] { listCache.ids }
 
     /// The selected entries that the list shows, in the order of the tree.
-    var selectedEntries: [HistoryEntry] { filtered.filter { listSelection.ids.contains($0.id) } }
+    var selectedEntries: [HistoryEntry] {
+        let list = listCache
+        return listSelection.ids.compactMap { list.clipIndex[$0] }.sorted().map { list.clips[$0] }
+    }
 
     func isSelected(_ id: HistoryEntry.ID) -> Bool { listSelection.ids.contains(id) }
 
@@ -94,7 +100,7 @@ final class AppModel: ObservableObject {
 
     /// The entries that the context menu of this row acts on: the selection if the row is in it, else the row only.
     func contextTargets(for id: HistoryEntry.ID) -> [HistoryEntry] {
-        isSelected(id) ? selectedEntries : filtered.filter { $0.id == id }
+        isSelected(id) ? selectedEntries : visibleEntry(id).map { [$0] } ?? []
     }
 
     /// True when the context menu of this row acts on more than one entry. Then Copy, Rename and Save As are disabled.
@@ -177,6 +183,7 @@ final class AppModel: ObservableObject {
     /// The group "No Folder" is open (the default) or closed. The app keeps it between launches.
     @Published var noFolderExpanded: Bool {
         didSet {
+            invalidateList()
             UserDefaults.standard.set(!noFolderExpanded, forKey: Self.noFolderCollapsedKey)
             dropHiddenSelection()
         }
@@ -210,7 +217,7 @@ final class AppModel: ObservableObject {
     var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
     /// Runs a change of the list in a standard animation, so that the other rows move to their new places. The
-    /// rows that come or go have no transition (see `list` in ContentView). Only for actions of the user in this app:
+    /// rows that come or go have no transition (see SidebarList). Only for actions of the user in this app:
     /// a reload from disk has no animation (see `reloadFromDisk`).
     func animated(_ change: () -> Void) {
         withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.22), change)
@@ -325,17 +332,72 @@ final class AppModel: ObservableObject {
     }
 
     /// The rows of the list: folders with their entries, then the entries in no folder.
-    var rows: [TreeRow] {
-        HistoryTree.rows(entries: entries, folders: folders, expanded: expandedFolders, noFolderExpanded: noFolderExpanded,
-                         active: isFiltering, archivedFolders: Set(archivedFolders), showArchived: showArchived,
-                         pinnedFolders: Set(pinnedFolders), pinnedExpanded: pinnedExpanded, matches: matches)
+    var rows: [TreeRow] { listCache.rows }
+
+    /// The rows and their lookups, made once for each change of the list. The window and the menus read them many
+    /// times for each key press, and a selection change does not change them.
+    private struct ListCache {
+        let rows: [TreeRow]
+        /// The place of each row, by `TreeRow.id`.
+        let rowIndex: [TreeRow.ID: Int]
+        /// The entries that the list shows. A pinned entry has two rows, but it is here once.
+        let clips: [HistoryEntry]
+        let ids: [HistoryEntry.ID]
+        let clipIndex: [HistoryEntry.ID: Int]
+
+        init(rows: [TreeRow]) {
+            var clips: [HistoryEntry] = [], clipIndex: [HistoryEntry.ID: Int] = [:]
+            for entry in rows.compactMap(\.entry) where clipIndex[entry.id] == nil {
+                clipIndex[entry.id] = clips.count
+                clips.append(entry)
+            }
+            self.rows = rows
+            self.clips = clips
+            self.clipIndex = clipIndex
+            ids = clips.map(\.id)
+            rowIndex = Dictionary(rows.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    private var cachedList: ListCache?
+    /// It goes up each time the rows can change, so the list view does not compare all the rows.
+    private(set) var listVersion = 0
+
+    private var listCache: ListCache {
+        if let cachedList { return cachedList }
+        #if DEBUG
+        SidebarCounts.rowRebuilds += 1
+        #endif
+        let list = ListCache(rows: HistoryTree.rows(
+            entries: entries, folders: folders, expanded: expandedFolders, noFolderExpanded: noFolderExpanded,
+            active: isFiltering, archivedFolders: Set(archivedFolders), showArchived: showArchived,
+            pinnedFolders: Set(pinnedFolders), pinnedExpanded: pinnedExpanded, matches: matches))
+        cachedList = list
+        return list
+    }
+
+    /// Each property that `rows` reads calls this in its `didSet`, before anything there reads the rows.
+    private func invalidateList() {
+        cachedList = nil
+        listVersion += 1
+    }
+
+    /// The place of a row in `rows`.
+    func rowIndex(_ id: TreeRow.ID) -> Int? { listCache.rowIndex[id] }
+
+    /// The place of the first row of an entry: a pinned entry is in the Pinned section too, above its folder.
+    func firstRowIndex(ofEntry id: HistoryEntry.ID) -> Int? {
+        rowIndex(TreeRow.shortcutID(id)) ?? rowIndex(TreeRow.entryID(id))
+    }
+
+    /// The entry, only if the list shows it.
+    private func visibleEntry(_ id: HistoryEntry.ID) -> HistoryEntry? {
+        let list = listCache
+        return list.clipIndex[id].map { list.clips[$0] }
     }
 
     /// The entries that the list shows now, in the order of the list.
-    var filtered: [HistoryEntry] {
-        var seen = Set<String>()
-        return rows.compactMap(\.entry).filter { seen.insert($0.id).inserted }
-    }
+    var filtered: [HistoryEntry] { listCache.clips }
 
     /// Removes the selected entries that the list does not show, for example after a search or a collapse.
     private func dropHiddenSelection() {
@@ -362,7 +424,7 @@ final class AppModel: ObservableObject {
             if let folder { expandedFolders.remove(folder) } else { noFolderExpanded = false }
         } else {
             if let folder { expandedFolders.insert(folder) } else { noFolderExpanded = true }
-            if let restore, filtered.contains(where: { $0.id == restore && $0.folder == folder }) {
+            if let restore, let entry = visibleEntry(restore), entry.folder == folder {
                 selection = restore
             }
         }
@@ -370,7 +432,7 @@ final class AppModel: ObservableObject {
 
     /// The selected entry, only if the list shows it.
     var selected: HistoryEntry? {
-        selection.flatMap { id in filtered.first { $0.id == id } }
+        selection.flatMap(visibleEntry)
     }
 
     func text(for entry: HistoryEntry) -> String {

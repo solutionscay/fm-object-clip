@@ -40,4 +40,22 @@ final class ShortTimeTests: XCTestCase {
         XCTAssertNotNil(ShortTime.parse("2026-11-20T17:21:29Z"))
         XCTAssertNil(ShortTime.parse("not a time"))
     }
+
+    /// The formatters stay between calls. Another time zone, locale or day must still change the text.
+    func testTheSharedFormattersFollowTheRegionAndTheDay() {
+        let at = date(2026, 11, 20, 15, 0)
+        func text(_ calendar: Calendar, _ locale: String, now: Date) -> String {
+            ShortTime.format(at, now: now, calendar: calendar, locale: Locale(identifier: locale))
+        }
+        var other = calendar
+        other.timeZone = TimeZone(secondsFromGMT: calendar.timeZone.secondsFromGMT(for: at) + 3600)!
+        let first = text(calendar, "en_GB", now: at)
+        XCTAssertEqual(first, "15:00")
+        XCTAssertEqual(text(other, "en_GB", now: at), "16:00")
+        XCTAssertNotEqual(text(calendar, "en_US", now: at), first)
+        XCTAssertEqual(text(calendar, "en_GB", now: at), first)
+        XCTAssertEqual(text(calendar, "en_GB", now: at.addingTimeInterval(86400)), "Yesterday")
+        XCTAssertEqual(text(calendar, "en_GB", now: at.addingTimeInterval(3 * 86400)), "20 Nov")
+        XCTAssertEqual(text(calendar, "en_GB", now: at.addingTimeInterval(400 * 86400)), "20 Nov 2026")
+    }
 }

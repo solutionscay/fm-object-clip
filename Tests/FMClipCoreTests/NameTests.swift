@@ -58,7 +58,7 @@ final class NameTests: XCTestCase {
     func testFolderDisclosureWhileFiltering() throws {
         let model = AppModel(store: try HistoryStore(folder: folder), watch: false)
         func row() -> GroupRow {
-            GroupRow(folder: "Work", count: 1, expanded: true, filtering: model.isFiltering)
+            GroupRow(model: model, feedback: ListDropFeedback(), folder: "Work", count: 1, expanded: true, filtering: model.isFiltering)
         }
         let hint = "Clear the filter or search to collapse folders"
         model.filter = .XMSC

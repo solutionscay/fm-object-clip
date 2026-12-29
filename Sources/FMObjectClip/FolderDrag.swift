@@ -17,7 +17,7 @@ extension UTType {
 
 /// Makes a folder row a drag source. The group "No Folder" (folder == nil) is not a drag source.
 struct FolderDragSource: ViewModifier {
-    @EnvironmentObject var feedback: ListDropFeedback
+    let feedback: ListDropFeedback
     let folder: String?
 
     func body(content: Content) -> some View {
