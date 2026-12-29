@@ -27,13 +27,18 @@ public struct TreeRow: Identifiable, Equatable, Sendable {
     init(kind: Kind) {
         self.kind = kind
         switch kind {
-        case .folder(let name, _, _): id = "folder:" + name
+        case .folder(let name, _, _): id = Self.groupID(name)
         case .pinned: id = "section:pinned"
-        case .shortcut(let e): id = "pin:" + e.id
-        case .noFolder: id = "section:no-folder"
-        case .entry(let e, _): id = "entry:" + e.entry.id
+        case .shortcut(let e): id = Self.shortcutID(e.id)
+        case .noFolder: id = Self.groupID(nil)
+        case .entry(let e, _): id = Self.entryID(e.entry.id)
         }
     }
+
+    public static func shortcutID(_ entry: HistoryEntry.ID) -> String { "pin:" + entry }
+    public static func entryID(_ entry: HistoryEntry.ID) -> String { "entry:" + entry }
+    /// The row of a folder, or of the group "No Folder" (nil).
+    public static func groupID(_ folder: String?) -> String { folder.map { "folder:" + $0 } ?? "section:no-folder" }
 
     public var entry: HistoryEntry? {
         if case .shortcut(let e) = kind { return e }

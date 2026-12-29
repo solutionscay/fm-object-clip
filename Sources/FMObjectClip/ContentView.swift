@@ -67,8 +67,8 @@ struct ContentView: View {
     private var history: some View {
         GeometryReader { geo in
             HStack(spacing: 0) {
-                list
-                    .environmentObject(dropFeedback)
+                SidebarList(state: SidebarState(model), model: model, feedback: dropFeedback)
+                    .equatable()
                     .modifier(DragSessionCleanup(feedback: dropFeedback))
                     .onDisappear { dropFeedback.clear() }
                     .overlay(alignment: .bottom) {
@@ -145,87 +145,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - List
-
-    /// One list (a tree): each folder is a row with a disclosure triangle, and its entries show indented under it
-    /// when it is expanded. The entries in no folder come after the folders.
-    /// Custom rows instead of List, so that the selection is a soft tint and not the accent fill.
-    /// Click selects, double-click copies. The key monitor gives Up, Down, Return and Delete.
-    /// Rows come and go with no transition: a transition in the lazy stack can keep SwiftUI in a layout loop (#50).
-    /// `.identity` is necessary, because a row with no transition modifier fades in an animated change.
-    private var list: some View {
-        let rows = model.rows
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(rows) { row in
-                        // Give the lazy stack one fixed-size child per ID, independent of the switch branch.
-                        VStack(spacing: 0) {
-                            switch row.kind {
-                            case .pinned(let count, let expanded):
-                                GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
-                                         pinnedSection: true)
-                            case .shortcut(let entry):
-                                entryRow(entry, number: nil, indented: true)
-                            case .folder(let name, let count, let expanded):
-                                GroupRow(folder: name, count: count, expanded: expanded, filtering: model.isFiltering,
-                                         showsSeparator: row.id != rows.first?.id)
-                            case .noFolder(let count, let expanded):
-                                GroupRow(folder: nil, count: count, expanded: expanded, filtering: model.isFiltering,
-                                         showsSeparator: row.id != rows.first?.id)
-                            case .entry(let clip, let indented):
-                                entryRow(clip.entry, number: clip.number, indented: indented)
-                            }
-                        }
-                        .frame(height: sidebarRowHeight)
-                        .transition(.identity)
-                    }
-                }
-                // A filter changes the visible rows immediately, even in an animated picker transaction.
-                .animation(nil, value: model.filter)
-                .animation(nil, value: model.search)
-                .animation(nil, value: model.showArchived)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 10)
-            }
-            .onChange(of: rows) { _ in dropFeedback.clear() }
-            .onChange(of: model.listSelection.focus) { id in
-                if let id, let first = rows.first(where: { $0.entry?.id == id }) { proxy.scrollTo(first.id) }
-            }
-            .overlay {
-                if rows.isEmpty {
-                    Text(model.showArchived
-                         ? (model.isFiltering ? "No archived entries match." : "No archived folders or entries.\nTo archive, right-click a folder or an entry.")
-                         : model.entries.isEmpty && model.folders.isEmpty
-                         ? "No FileMaker objects yet.\nCopy scripts, script steps, tables, fields or layout objects in FileMaker Pro."
-                         : "No entries match.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
-                        .padding()
-                }
-            }
-        }
-    }
-
-    private func entryRow(_ entry: HistoryEntry, number: Int?, indented: Bool) -> some View {
-        EntryRow(entry: entry, number: number, selected: model.isSelected(entry.id), indented: indented, copied: model.copiedID == entry.id)
-            // A drag of a selected row takes all the selected entries (one id on each line).
-            .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
-            .onTapGesture(count: 2) {
-                // A double-click copies; not while Cmd or Shift is down (then the clicks change the selection).
-                if NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty { model.copy(entry) }
-            }
-            .simultaneousGesture(TapGesture().onEnded {
-                model.click(entry.id, modifiers: NSEvent.modifierFlags)
-                model.focusList()  // leave the search field or the XML view: Cmd+A and Delete now act on the list
-            })
-            .onHover { inside in
-                // The mouse monitor reads this row on a right-click, before the context menu opens.
-                if inside { model.hoveredEntry = entry.id } else if model.hoveredEntry == entry.id { model.hoveredEntry = nil }
-            }
-            // The Finder rule: if the row is in the selection, each item acts on all the selected entries.
-            .contextMenu { EntryMenu(entry: entry) }
-    }
+    // MARK: - Mouse and keys of the list
 
     /// A right-click or a Control-click on an entry row, before the context menu opens (the Finder rule): if the row
     /// is not in the selection, only this row is selected. A selection that contains the row does not change.
@@ -351,9 +271,7 @@ struct ContentView: View {
 
     /// The full date and time, for the detail pane and VoiceOver.
     static func displayTime(_ iso: String) -> String {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = parser.date(from: iso) else { return iso }
+        guard let date = ShortTime.parseFractional(iso) else { return iso }
         return date.formatted(date: .abbreviated, time: .standard)
     }
 }
@@ -511,38 +429,68 @@ struct ListResizeHandle: View {
     }
 }
 
-private let sidebarRowHeight: CGFloat = 28
-
 /// One compact entry row: a small type badge, the name, and a short time on the right.
 /// An entry under a group row has an indent and a thin vertical guide line, so you can see the group it is in.
-struct EntryRow: View {
-    @EnvironmentObject var model: AppModel
-    @EnvironmentObject var feedback: ListDropFeedback
+/// It has only the values that it shows, so that a change of the model updates only the rows that look different.
+struct EntryRow: View, Equatable {
+    /// Not observed: for the actions only.
+    let model: AppModel
+    let feedback: ListDropFeedback
     let entry: HistoryEntry
     let number: Int?
     let selected: Bool
     var indented = true
     /// True for about one second after a copy of this entry: the row shows "Copied" in place of the time.
     var copied = false
+    /// True when the search finds the note of this entry.
+    var noteMatched = false
+    /// The name of the group of the entries in no folder, for VoiceOver.
+    var uncategorized = ""
+    /// The times of the row can have another text when it changes (see SidebarList).
+    var timeVersion = 0
     @State private var hover = false
 
-    static let height: CGFloat = sidebarRowHeight - 2
+    static func == (a: Self, b: Self) -> Bool {
+        a.entry == b.entry && a.number == b.number && a.selected == b.selected && a.indented == b.indented
+            && a.copied == b.copied && a.noteMatched == b.noteMatched && a.uncategorized == b.uncategorized
+            && a.timeVersion == b.timeVersion && a.model === b.model && a.feedback === b.feedback
+    }
+
+    static let height: CGFloat = SidebarList.rowHeight - 2
     static let guideX: CGFloat = 17
     static let indent: CGFloat = 30
 
     var body: some View {
+        #if DEBUG
+        let _ = (SidebarCounts.rowBodies += 1)
+        #endif
+        dropRow
+            // A drag of a selected row takes all the selected entries (one id on each line).
+            .onDrag { NSItemProvider(object: model.dragIDs(for: entry.id).joined(separator: "\n") as NSString) }
+            .onTapGesture(count: 2) {
+                // A double-click copies; not while Cmd or Shift is down (then the clicks change the selection).
+                if NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty { model.copy(entry) }
+            }
+            .simultaneousGesture(TapGesture().onEnded {
+                model.click(entry.id, modifiers: NSEvent.modifierFlags)
+                model.focusList()  // leave the search field or the XML view: Cmd+A and Delete now act on the list
+            })
+            .onHover { inside in
+                // The mouse monitor reads this row on a right-click, before the context menu opens.
+                if inside { model.hoveredEntry = entry.id } else if model.hoveredEntry == entry.id { model.hoveredEntry = nil }
+            }
+            // The Finder rule: if the row is in the selection, each item acts on all the selected entries.
+            .contextMenu { EntryMenu(entry: entry) }
+    }
+
+    /// A shortcut in the Pinned section takes no drop. DropIndicator shows the mark of a drop.
+    @ViewBuilder private var dropRow: some View {
         if number == nil {
             label
         } else {
             label
                 .onDrop(of: [.plainText, .text], delegate: ListRowDropDelegate(
-                    model: model, feedback: feedback, row: .clip(entry.id), middle: sidebarRowHeight / 2))
-                .overlay {
-                    InsertionLine(edge: feedback.target?.row == .clip(entry.id) ? feedback.target?.edge : nil)
-                        .padding(.leading, (indented ? Self.indent : 0) + 8)
-                        .padding(.trailing, 8)
-                        .allowsHitTesting(false)
-                }
+                    model: model, feedback: feedback, row: .clip(entry.id), middle: SidebarList.rowHeight / 2))
                 .onDisappear { feedback.exit(.clip(entry.id)) }
         }
     }
@@ -561,7 +509,7 @@ struct EntryRow: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
-                if entry.hasNote { NoteMark(matched: entry.matchesNote(model.search)) }
+                if entry.hasNote { NoteMark(matched: noteMatched) }
                 if number != nil && entry.isPinned { PinMark() }
                 if copied {
                     Label("Copied", systemImage: "checkmark.circle.fill")
@@ -599,7 +547,7 @@ struct EntryRow: View {
         }
         .onHover { hover = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? model.uncategorizedName), Captured \(ContentView.displayTime(entry.time))\(entry.isPinned ? ", pinned" : "")\(entry.hasNote ? ", has note" : "")")
+        .accessibilityValue("\(model.typeLabel(entry)), \(entry.displayTitle), File \(entry.fmFile ?? "Unknown"), Folder \(entry.folder ?? uncategorized), Captured \(ContentView.displayTime(entry.time))\(entry.isPinned ? ", pinned" : "")\(entry.hasNote ? ", has note" : "")")
         .animation(.easeOut(duration: 0.15), value: copied)
     }
 }
@@ -609,8 +557,11 @@ struct EntryRow: View {
 /// A click on the row opens or closes the group. A click on a folder row also selects it for the File menu.
 /// Right-click a folder row to rename, delete or move it. Drop an entry on a group row to move it to that folder, or to
 /// no folder. Drag a folder row to change the order of the folders (see FolderDrag.swift).
-struct GroupRow: View {
-    @EnvironmentObject var model: AppModel
+/// Like EntryRow, it has only the values that it shows.
+struct GroupRow: View, Equatable {
+    /// Not observed: for the actions only.
+    let model: AppModel
+    let feedback: ListDropFeedback
     let folder: String?
     let count: Int
     let expanded: Bool
@@ -623,19 +574,33 @@ struct GroupRow: View {
     }
     var pinnedSection = false
     var showsSeparator = false
+    var selected = false
+    var pinned = false
+    var archived = false
+    /// True in the archive view.
+    var archiveView = false
+    /// The label of the group of the entries in no folder.
+    var uncategorized = ""
     @State private var hover = false
-    @EnvironmentObject var feedback: ListDropFeedback
 
-    private var archived: Bool { folder.map(model.isFolderArchived) ?? false }
+    static func == (a: Self, b: Self) -> Bool {
+        a.folder == b.folder && a.count == b.count && a.expanded == b.expanded && a.filtering == b.filtering
+            && a.pinnedSection == b.pinnedSection && a.showsSeparator == b.showsSeparator && a.selected == b.selected
+            && a.pinned == b.pinned && a.archived == b.archived && a.archiveView == b.archiveView
+            && a.uncategorized == b.uncategorized && a.model === b.model && a.feedback === b.feedback
+    }
 
     private var folderIcon: String {
         if pinnedSection { return "pin.fill" }
-        guard folder != nil else { return model.showArchived ? "archivebox" : "tray" }
+        guard folder != nil else { return archiveView ? "archivebox" : "tray" }
         if archived { return expanded ? "archivebox.fill" : "archivebox" }
         return expanded ? "folder.fill" : "folder"
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = (SidebarCounts.rowBodies += 1)
+        #endif
         if pinnedSection {
             header
                 .contentShape(Rectangle())
@@ -648,8 +613,6 @@ struct GroupRow: View {
         }
     }
 
-    private var isPinned: Bool { folder.map(model.pinnedFolders.contains) ?? false }
-
     private var header: some View {
         HStack(spacing: 6) {
             Image(systemName: "chevron.right")
@@ -661,12 +624,12 @@ struct GroupRow: View {
             Image(systemName: folderIcon)
                 .foregroundStyle(pinnedSection ? Color.accentColor : (folder == nil ? Color.secondary : Color.accentColor.opacity(0.85)))
                 .frame(width: 18)
-            Text(pinnedSection ? "Pinned" : folder ?? model.uncategorizedName)
+            Text(pinnedSection ? "Pinned" : folder ?? uncategorized)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(folder == nil && !pinnedSection ? .secondary : .primary)
                 .lineLimit(1)
             Spacer()
-            if isPinned { PinMark() }
+            if pinned { PinMark() }
             Text("\(count)")
                 .contentTransition(.numericText())
                 .font(.caption.weight(.medium))
@@ -677,9 +640,8 @@ struct GroupRow: View {
                 .background(Capsule().fill(Color.primary.opacity(0.06)))
         }
         .padding(.horizontal, 8)
-        .frame(height: sidebarRowHeight)
-        .background(RowBackground(selected: !pinnedSection && (folder != nil ? model.selectedFolder == folder : model.selectedNoFolder),
-                                  hover: hover, cornerRadius: 7))
+        .frame(height: SidebarList.rowHeight)
+        .background(RowBackground(selected: selected, hover: hover, cornerRadius: 7))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .overlay(alignment: .top) {
@@ -691,47 +653,46 @@ struct GroupRow: View {
                     .allowsHitTesting(false)
             }
         }
-        .accessibilityValue(isPinned ? "pinned" : "")
+        .accessibilityValue(pinned ? "pinned" : "")
     }
 
     private var folderRow: some View {
-        header.overlay {
-            if let target = feedback.target, target.row == .header(folder) {
-                if let edge = target.edge {
-                    InsertionLine(edge: edge)
-                        .padding(.leading, 26)
-                        .padding(.trailing, 8)
-                } else {
-                    RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(Color.accentColor, lineWidth: 2)
-                        .allowsHitTesting(false)
-                }
-            }
-        }
+        header
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .modifier(FolderDragSource(folder: folder))
+        .modifier(FolderDragSource(feedback: feedback, folder: folder))
         .contentShape(Rectangle())
         .onTapGesture {
             model.toggleGroup(folder)
             model.focusList()
         }
         .contextMenu {
-            if let folder {
-                Button(model.folderPinTitle(folder)) { model.toggleFolderPin(folder) }
-                Button("Rename Folder…") { model.startRenameFolder(folder) }
-                Button(archived ? "Unarchive Folder" : "Archive Folder") { model.setFolderArchived(folder, !archived) }
-                Button(model.deleteFolderTitle) { model.requestDeleteFolder(folder) }
-                Divider()
-                Button("Move Folder Up") { model.moveFolder(folder, by: -1) }.disabled(!model.canMoveFolder(folder, by: -1))
-                Button("Move Folder Down") { model.moveFolder(folder, by: 1) }.disabled(!model.canMoveFolder(folder, by: 1))
-                Divider()
-            }
-            Button("New Folder…") { model.startNewFolder() }
+            GroupMenu(folder: folder, archived: archived)
         }
         .onDrop(of: [.fmFolder, .plainText, .text], delegate: ListRowDropDelegate(
-            model: model, feedback: feedback, row: .header(folder), middle: sidebarRowHeight / 2))
+            model: model, feedback: feedback, row: .header(folder), middle: SidebarList.rowHeight / 2))
         .onDisappear { feedback.exit(.header(folder)) }
         .help(disclosureHelp)
+    }
+}
+
+/// The context menu of a group row. Its own view, like EntryMenu: it reads the model when the menu opens.
+struct GroupMenu: View {
+    @EnvironmentObject var model: AppModel
+    let folder: String?
+    let archived: Bool
+
+    var body: some View {
+        if let folder {
+            Button(model.folderPinTitle(folder)) { model.toggleFolderPin(folder) }
+            Button("Rename Folder…") { model.startRenameFolder(folder) }
+            Button(archived ? "Unarchive Folder" : "Archive Folder") { model.setFolderArchived(folder, !archived) }
+            Button(model.deleteFolderTitle) { model.requestDeleteFolder(folder) }
+            Divider()
+            Button("Move Folder Up") { model.moveFolder(folder, by: -1) }.disabled(!model.canMoveFolder(folder, by: -1))
+            Button("Move Folder Down") { model.moveFolder(folder, by: 1) }.disabled(!model.canMoveFolder(folder, by: 1))
+            Divider()
+        }
+        Button("New Folder…") { model.startNewFolder() }
     }
 }
 
